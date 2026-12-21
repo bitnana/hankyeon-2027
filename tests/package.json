@@ -1,0 +1,14 @@
+{
+  "name": "hankyeon-talk-tests",
+  "private": true,
+  "type": "module",
+  "description": "한켠 토크 자동 확인(TV 1 + 휴대폰, 실제 PeerJS·예비 통로 연결). 설치된 Google Chrome과 Playwright WebKit을 씁니다.",
+  "scripts": {
+    "test": "node flow.mjs && node layout8.mjs",
+    "test:flow": "node flow.mjs",
+    "test:layout": "node layout8.mjs"
+  },
+  "devDependencies": {
+    "playwright-core": "1.49.1"
+  }
+}

@@ -1,0 +1,138 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>한켠 토크 · TV 화면</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="css/common.css?v=t1">
+  <link rel="stylesheet" href="css/host.css?v=t1">
+</head>
+<body class="tv locked" data-stage="lobby">
+  <header id="topbar">
+    <div class="brand"><span class="brand-mark">한켠</span> 토크</div>
+    <nav id="steps" aria-label="진행 단계"></nav>
+    <button id="debateBtn" class="debate-btn" data-act="cp-open" aria-haspopup="dialog">⚡ 즉석 논쟁</button>
+    <div class="room-chip">방 코드 <b id="chipCode">----</b><span id="chipCount">0/8명</span></div>
+    <!-- 2차 안내·참여 투표: 설문 버튼 왼쪽 -->
+    <button id="nextBtn" class="next-btn" data-act="next-open" aria-haspopup="dialog">next?</button>
+    <button id="surveyBtn" class="survey-btn" data-act="sq-open" aria-haspopup="dialog">📝 설문</button>
+  </header>
+
+  <main id="main">
+    <section id="lobbyView">
+      <div class="lobby-left">
+        <p class="lobby-tag">휴대폰 카메라로 QR을 찍어 주세요</p>
+        <div id="qr" class="qr"></div>
+        <div class="code-row"><span class="code-label">방 코드</span><span id="code" class="code">----</span></div>
+        <div id="joinUrl" class="join-url"></div>
+        <div id="localWarn" class="local-warn" hidden></div>
+      </div>
+      <div class="lobby-right">
+        <p class="lobby-kicker">나이 · 사는 곳 · 직업은 묻지 않아요</p>
+        <h1 class="lobby-title">오늘은 <em>생각</em>으로 인사해요</h1>
+        <p class="lobby-sub">이름만 적고 들어오면 돼요. 서로의 요즘과 오늘, 그리고 생각을 꺼내 볼게요.</p>
+        <ul id="lobbyPeople" class="people"></ul>
+      </div>
+    </section>
+    <!-- 요즘의 나 · 오늘의 나 · 상황 질문 · 즉석 논쟁 (바뀔 때마다 새로 그림) -->
+    <section id="dynView" hidden></section>
+  </main>
+
+  <footer id="controls">
+    <button class="btn btn-ghost btn-sm" data-act="ed-open">🛠 질문·논쟁 편집</button>
+    <button class="btn btn-ghost btn-sm" data-act="reset">🔄 전체 리셋</button>
+    <button class="btn btn-ghost btn-sm" data-act="newroom" id="newRoomBtn">새 방</button>
+    <button class="btn btn-ghost btn-sm" data-act="fullscreen">⛶ 전체 화면</button>
+    <span id="ctrlHint" class="ctrl-hint"></span>
+    <span id="ctx" class="ctx"></span>
+  </footer>
+
+  <div id="tvToast" hidden></div>
+  <div id="netBadge" hidden></div>
+  <div id="blocker" hidden></div>
+
+  <!-- 전체 리셋 확인 창 -->
+  <div id="confirm" hidden>
+    <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
+      <div class="cf-emoji">🔄</div>
+      <h2 id="cfTitle">전체 리셋</h2>
+      <p id="cfText" class="cf-text">참가자와 지금까지 올라온 카드·답·투표가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfSub" class="cf-sub"></p>
+      <div class="cf-btns">
+        <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
+        <button id="cfYes" class="btn btn-primary" data-act="cf-yes">모두 지우고 새로 시작</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 즉석 논쟁 만들기: 그 자리에서 적거나 저장해 둔 목록에서 고른다 -->
+  <div id="composer" hidden>
+    <div class="cp-box" role="dialog" aria-modal="true" aria-label="즉석 논쟁 만들기">
+      <div class="cp-head">
+        <h2>⚡ 즉석 논쟁</h2>
+        <span class="cp-sub">시작하면 모든 휴대폰에 바로 떠요</span>
+        <button class="x-btn" data-act="cp-close" aria-label="닫기">✕</button>
+      </div>
+      <div id="cpBody" class="cp-body"></div>
+    </div>
+  </div>
+
+  <!-- 질문·논쟁 목록 편집 (이 브라우저에 저장) -->
+  <div id="editor" hidden>
+    <div class="ed-box" role="dialog" aria-modal="true" aria-label="질문·논쟁 편집">
+      <div class="ed-head">
+        <h2>🛠 편집</h2>
+        <span id="edTabs" class="seg ed-tabs">
+          <button data-act="ed-tab" data-v="q">상황 질문</button>
+          <button data-act="ed-tab" data-v="d">즉석 논쟁</button>
+        </span>
+        <span class="ed-gap"></span>
+        <span id="edSaved" class="ed-saved">이 브라우저에 자동 저장돼요</span>
+        <button class="btn btn-primary btn-sm" data-act="ed-close">닫기</button>
+      </div>
+      <div id="edBody" class="ed-body"></div>
+    </div>
+  </div>
+
+  <!-- 참가자 설문 QR: 위쪽 띠 오른쪽 끝의 "설문" 단추로 언제든 연다(진행 상태는 건드리지 않는다) -->
+  <div id="surveyQr" hidden>
+    <div class="sq-box" role="dialog" aria-modal="true" aria-labelledby="sqTitle" aria-describedby="sqSub">
+      <button id="sqClose" class="x-btn sq-close" data-act="sq-close" aria-label="닫기">✕</button>
+      <h2 id="sqTitle">1분 설문 📝</h2>
+      <p id="sqSub" class="sq-sub">오늘 어떻게 오셨는지 알려 주세요</p>
+      <img class="sq-img" src="img/survey-qr.png?v=5ho2" width="1110" height="1110" alt="설문 QR 코드">
+      <p class="sq-url">https://naver.me/5ho2oHcm</p>
+    </div>
+  </div>
+
+  <!-- 2차 안내 창: 위쪽 띠의 "next?" 버튼으로 연다. 닫기 = ✕ · 바깥 누르기 · Esc. 안의 글·버튼은 js/host.js 의 renderNext 가 그린다 -->
+  <div id="next2" hidden>
+    <div class="nx-box" role="dialog" aria-modal="true" aria-labelledby="nxTitle">
+      <button id="nxClose" class="x-btn sq-close" data-act="next-close" aria-label="닫기" title="닫기 (Esc)">✕</button>
+      <div id="nxBody" class="nx-body"></div>
+    </div>
+  </div>
+
+  <!-- 관리자 모드 입구: 비밀번호는 config.js 의 adminPassword -->
+  <div id="gate" hidden>
+    <form id="gateForm" class="gate-box" autocomplete="off">
+      <div class="gate-emoji" aria-hidden="true">🔒</div>
+      <h2>관리자 모드</h2>
+      <p>TV에 띄울 진행 화면이에요.<br>비밀번호를 입력해 주세요.</p>
+      <input id="gateInput" type="password" inputmode="numeric" autocomplete="off" maxlength="32" placeholder="비밀번호" aria-label="관리자 비밀번호">
+      <p id="gateErr" class="gate-err" hidden>비밀번호가 달라요. 다시 입력해 주세요.</p>
+      <button class="btn btn-primary">들어가기</button>
+      <a class="gate-back" href="play.html">← 참가자 화면으로</a>
+    </form>
+  </div>
+
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
+  <script src="config.js?v=t1"></script>
+  <script src="content.js?v=t1"></script>
+  <script type="module" src="js/gate.js?v=t1"></script>
+</body>
+</html>

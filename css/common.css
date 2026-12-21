@@ -1,0 +1,101 @@
+/* 한켠 토크 공통 스타일: 월넛·아이보리 바탕 + 감빛 포인트. 계절 장식 없이 1년 내내 쓴다. */
+:root {
+  --walnut: #5a4334;
+  --walnut-dark: #3a2a20;
+  --walnut-deep: #2b1e16;
+  --walnut-soft: #8c7868;
+  --ivory: #f7f1e6;
+  --ivory-2: #efe6d6;
+  --ivory-3: #e0d2bb;
+  --paper: #fffdf8;
+  /* 포인트: 감빛(주황). 눌러야 하는 것, 지금 차례, 강조에만 쓴다 */
+  --pop: #f0592b;
+  --pop-dark: #c43f17;
+  --pop-soft: #fde4d8;
+  /* 두 번째 색: 청록. 투표의 B쪽, 완료 표시 */
+  --teal: #17806f;
+  --teal-dark: #0e5d50;
+  --teal-soft: #d8eee9;
+  --butter: #f4c95d;
+  --butter-dark: #b88a1e;
+  --font-title: 'Gowun Dodum', 'Noto Sans KR', sans-serif;
+  --font-body: 'Noto Sans KR', system-ui, -apple-system, sans-serif;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--ivory);
+  color: var(--walnut-dark);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  -webkit-tap-highlight-color: transparent;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+h1, h2, h3, h4 { font-family: var(--font-title); font-weight: 400; margin: 0; }
+p { margin: 0; }
+ol, ul { list-style: none; margin: 0; padding: 0; }
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+em { font-style: normal; }
+[hidden] { display: none !important; }
+
+.btn {
+  border: 0;
+  border-radius: 999px;
+  padding: 0.7em 1.4em;
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 1em;
+  line-height: 1.2;
+  background: var(--ivory-2);
+  color: var(--walnut-dark);
+  white-space: nowrap;
+  transition: transform 0.08s ease, background 0.15s ease, opacity 0.15s ease;
+}
+.btn:active { transform: scale(0.97); }
+.btn:disabled { opacity: 0.4; cursor: not-allowed; }
+.btn-primary { background: var(--pop); color: #fff; box-shadow: 0 0.18em 0 var(--pop-dark); }
+.btn-primary:active { box-shadow: 0 0.05em 0 var(--pop-dark); transform: translateY(0.13em); }
+.btn-ghost { background: transparent; box-shadow: inset 0 0 0 2px var(--ivory-3); color: var(--walnut); }
+.btn-line { background: var(--paper); box-shadow: inset 0 0 0 2px var(--ivory-3); color: var(--walnut); }
+.btn-block { display: block; width: 100%; text-align: center; text-decoration: none; }
+.btn-sm { font-size: 0.85em; padding: 0.55em 1.1em; }
+.btn-xs { font-size: 0.78em; padding: 0.4em 0.8em; }
+
+/* 고르는 단추 묶음 */
+.seg { display: inline-flex; background: var(--ivory-2); border-radius: 999px; padding: 0.2em; gap: 0.15em; }
+.seg button { border: 0; background: transparent; border-radius: 999px; padding: 0.45em 1em; font-weight: 500; color: var(--walnut); white-space: nowrap; }
+.seg button.on { background: var(--walnut-dark); color: var(--ivory); font-weight: 700; }
+
+/* 사람 표시: 이름 첫 글자를 넣은 동그라미. 사람마다 색이 다르다 */
+.face { flex: none; display: inline-grid; place-items: center; width: 1.7em; height: 1.7em; border-radius: 50%; font-style: normal; font-family: var(--font-body); font-weight: 700; font-size: 1em; line-height: 1; color: #fff; background: var(--walnut); }
+.face.c0 { background: #f0592b; }
+.face.c1 { background: #17806f; }
+.face.c2 { background: #c98a12; }
+.face.c3 { background: #6a5acd; }
+.face.c4 { background: #2f7fb8; }
+.face.c5 { background: #c2456f; }
+.face.c6 { background: #5d8a3a; }
+.face.c7 { background: #7a5a44; }
+
+@keyframes pop-in {
+  from { transform: scale(0.94); opacity: 0; }
+  to { transform: scale(1); opacity: 1; }
+}
+@keyframes rise-in {
+  from { transform: translateY(0.7em); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes shake { 20%, 60% { transform: translateX(-0.4rem); } 40%, 80% { transform: translateX(0.4rem); } }
+@keyframes flip-in {
+  from { transform: rotateX(80deg); opacity: 0.3; }
+  to { transform: rotateX(0); opacity: 1; }
+}
+@keyframes grow-x { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.shake { animation: shake 0.4s ease; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}
