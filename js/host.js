@@ -29,8 +29,10 @@ function freshState(code) {
     epoch: newEpoch(), // 휴대폰에 저장된 값과 다르면 그 휴대폰은 옛 기록을 지우고 처음부터 입장한다
     stage: 'lobby', // lobby | now | today | q
     players: [], // { id, key, name, connected, lastSeen }
-    now: { cards: {}, spot: 0, said: [] }, // cards: { 참가자 id: { text } }
-    today: { cards: {}, spot: 0, said: [] }, // cards: { 참가자 id: { kind: 'weather'|'song', v, why } }
+    // ①·②는 낸 답을 TV에 바로 보여 주지 않는다. spot = 지금 공개 중인 사람, said = 이미 공개한 사람(답 없이 차례가 지나간 사람 포함),
+    // all = '전체 보기'(공개를 마친 답을 모아 보는 중)
+    now: { cards: {}, spot: 0, said: [], all: false }, // cards: { 참가자 id: { text } }
+    today: { cards: {}, spot: 0, said: [], all: false }, // cards: { 참가자 id: { kind: 'weather'|'song', v, why } }
     q: { seq: 1, cur: null, done: [] }, // cur: { id, qid, text, answers: { id: 답 }, order: [id…], open, shown: [id…] }
     debateSeq: 1,
     debate: null, // { id, type: 'vote'|'text', text, opts, votes: { id: 0|1 }, answers: { id: 의견 }, order: [id…], revealed }
@@ -95,24 +97,56 @@ function setStage(st) {
   sync();
 }
 
-/** 말할 차례(사람)를 하이라이트한다. 같은 사람을 다시 누르면 끈다. 지나간 사람은 '이야기함'으로 남는다. */
+// ── ① 요즘의 나 · ② 오늘의 나: 낸 답은 숨겨 두고 한 사람씩 공개한다 ──
+/** 그 사람 답을 공개한다(TV에 크게). 같은 사람을 다시 누르면 닫는다. 지나간 사람은 '공개됨'으로 남아 다시 누르면 또 볼 수 있다. */
 function setSpot(id) {
   const d = G[G.stage];
   if (!d || !('spot' in d)) return;
   const prev = d.spot;
   if (prev && P(prev) && !d.said.includes(prev)) d.said.push(prev);
   d.spot = prev === id ? 0 : id;
-  if (d.spot) d.said = d.said.filter((x) => x !== d.spot);
+  if (d.spot) {
+    d.said = d.said.filter((x) => x !== d.spot);
+    d.all = false;
+  }
   sync();
 }
-/** 아직 이야기하지 않은 다음 사람으로 넘어간다(입장 순서). 다 돌았으면 하이라이트를 끈다. */
+/** 아직 공개하지 않은 사람(입장 순서, 지금 공개 중인 사람 다음부터). 답을 낸 사람이 먼저이고, 다 공개했으면 답 없이 차례도 안 온 사람. */
+function restOf(d) {
+  const list = G.players;
+  const at = list.findIndex((p) => p.id === d.spot);
+  const turn = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))].filter((p) => !d.said.includes(p.id) && p.id !== d.spot);
+  const ready = turn.filter((p) => p.id in d.cards);
+  return ready.length ? ready : turn;
+}
+/** 들어온 답을 모두 공개했는가(그때만 '전체 보기'를 쓸 수 있다). */
+function canAll(d) {
+  const ids = Object.keys(d.cards).map(Number);
+  return ids.length > 0 && ids.every((id) => d.said.includes(id) || id === d.spot);
+}
+/** 전체 보기: 공개를 마친 답을 한 화면에 모아 본다. */
+function setAll(on) {
+  const d = G[G.stage];
+  if (!d || !('spot' in d) || (on && !canAll(d))) return;
+  if (on && d.spot) {
+    if (P(d.spot) && !d.said.includes(d.spot)) d.said.push(d.spot);
+    d.spot = 0;
+  }
+  d.all = !!on;
+  sync();
+}
+/** 다음 사람 공개. 더 공개할 사람이 없으면 전체 보기로(답이 하나도 없으면 공개 화면만 닫는다). */
 function nextSpot() {
   const d = G[G.stage];
   if (!d || !('spot' in d)) return;
-  const list = G.players;
-  const at = list.findIndex((p) => p.id === d.spot);
-  const rest = [...list.slice(at + 1), ...list.slice(0, Math.max(at, 0))].filter((p) => !d.said.includes(p.id) && p.id !== d.spot);
-  setSpot(rest.length ? rest[0].id : d.spot);
+  const rest = restOf(d);
+  if (rest.length) return setSpot(rest[0].id);
+  if (canAll(d)) return setAll(true);
+  if (d.spot) setSpot(d.spot);
+}
+/** 차례가 이미 지나간 사람이 뒤늦게 처음 답을 내면 '공개 전'으로 되돌린다(전체 보기에 미리 보이지 않게). 고친 답은 공개 상태 그대로. */
+function hideIfNew(d, p) {
+  if (!(p.id in d.cards) && d.spot !== p.id) d.said = d.said.filter((x) => x !== p.id);
 }
 
 function askQ(qid) {
@@ -445,6 +479,7 @@ function attach(conn, p) {
 // ── 휴대폰이 올린 내용 ──
 function onNow(p, m) {
   if (G.stage !== 'now') return;
+  hideIfNew(G.now, p);
   G.now.cards[p.id] = { text: cleanText(m.text, LINE_MAX) }; // 설명은 선택: 비어 있으면 '직접 보여 줄게요' 카드가 된다
   sync();
 }
@@ -453,6 +488,7 @@ function onToday(p, m) {
   const kind = m.kind === 'song' ? 'song' : 'weather';
   const v = kind === 'weather' ? (weatherOf(m.v) ? m.v : '') : cleanText(m.v, SONG_MAX);
   if (!v) return;
+  hideIfNew(G.today, p);
   G.today.cards[p.id] = { kind, v, why: cleanText(m.why, LINE_MAX) };
   sync();
 }
@@ -488,7 +524,8 @@ function stateFor(p) {
   if (G.stage === 'now' || G.stage === 'today') {
     const d = G[G.stage];
     const sp = P(d.spot);
-    if (sp) { s.spot = sp.name; s.spotMe = sp.id === p.id; }
+    // 다른 사람 답은 보내지 않는다. 지금 TV에 공개 중인 사람의 답만 같이 보낸다.
+    if (sp) { s.spot = sp.name; s.spotMe = sp.id === p.id; s.spotCard = d.cards[sp.id] || null; }
     s.mine = d.cards[p.id] || null;
   } else if (G.stage === 'q' && G.q.cur) {
     const c = G.q.cur;
@@ -554,10 +591,10 @@ function head(label, title, sub = '', cls = '') {
   </div>`;
 }
 
-function dots(done, total, word) {
+function dots(done, total, word, extra = '') {
   let d = '';
   for (let i = 0; i < Math.max(total, done); i++) d += `<i class="${i < done ? 'on' : ''}"></i>`;
-  return `<div class="count-row"><div class="dots">${d}</div><b class="count-n">${word} ${done} / ${total}명</b></div>`;
+  return `<div class="count-row"><div class="dots">${d}</div><b class="count-n">${word} ${done} / ${total}명</b>${extra}</div>`;
 }
 
 function renderLobby() {
@@ -566,47 +603,71 @@ function renderLobby() {
   paint($('#lobbyPeople'), cells.join(''));
 }
 
-// ── ① 요즘의 나 · ② 오늘의 나: 사람마다 카드 한 장 ──
+// ── ① 요즘의 나 · ② 오늘의 나: 이름 카드는 뒤집힌 채로 두고, 누른 사람의 답만 크게 공개한다 ──
 function todayPick(c, big = false) {
   const w = c.kind === 'weather' ? weatherOf(c.v) : null;
   if (w) return `<div class="pick ${big ? 'big' : ''}"><span class="pick-e">${w.e}</span><b>${w.l}</b></div>`;
   return `<div class="pick song ${big ? 'big' : ''}"><span class="pick-e">🎵</span><b class="${sizeClass(c.v, [[10, 'lg'], [18, 'md'], [99, 'sm']])}">${esc(c.v)}</b></div>`;
 }
 
+/** 이름 카드에 적는 상태(답 내용은 여기 넣지 않는다) */
+const CARD_STATE = {
+  on: ['🎤', '지금 공개 중'],
+  back: ['?', '제출 완료'],
+  opened: ['✓', '공개됨'],
+  talked: ['✓', '차례 끝'],
+  wait: ['…', '작성 중'],
+};
+
 function viewPeople(stage) {
   const d = G[stage];
   const isNow = stage === 'now';
   const sp = P(d.spot);
-  const body = (p) => {
-    const c = d.cards[p.id];
-    if (!c) return `<p class="card-wait">${p.connected ? '준비 중…' : '연결 끊김'}</p>`;
-    if (isNow) return c.text ? `<p class="card-text ${cardSize(c.text)}">${esc(c.text)}</p>` : '<p class="card-ready">📱 직접 보여 드릴게요</p>';
-    return todayPick(c) + (c.why ? `<p class="card-why ${cardSize(c.why)}">${esc(c.why)}</p>` : '');
-  };
+  const all = d.all && !sp;
+  const n = G.players.length;
+  const sent = G.players.filter((p) => p.id in d.cards).length;
+  const opened = G.players.filter((p) => p.id in d.cards && (d.said.includes(p.id) || p.id === d.spot)).length;
+  const stateOf = (p) => (sp && sp.id === p.id ? 'on' : p.id in d.cards ? (d.said.includes(p.id) ? 'opened' : 'back') : d.said.includes(p.id) ? 'talked' : 'wait');
   const cards = G.players.map((p) => {
-    const cls = [d.cards[p.id] ? 'has' : 'wait', sp ? (sp.id === p.id ? 'on' : 'dim') : '', d.said.includes(p.id) ? 'said' : '', p.connected ? '' : 'off'].join(' ');
-    return `<li class="card ${cls}" data-act="spot" data-id="${p.id}" data-k="${stage}${p.id}${d.cards[p.id] ? 'c' : ''}" role="button" tabindex="0">
-      <div class="card-who">${face(p)}<b>${esc(p.name)}</b>${sp && sp.id === p.id ? '<span class="badge on">🎤 지금</span>' : d.said.includes(p.id) ? '<span class="badge" title="이야기함">✓ 끝</span>' : ''}</div>
-      <div class="card-body">${body(p)}</div>
+    const st = stateOf(p);
+    const c = d.cards[p.id];
+    const [mark, label] = CARD_STATE[st];
+    // 답 내용은 '전체 보기'에서 이미 공개한 사람 것만 카드에 적는다
+    const body = all && st === 'opened'
+      ? (isNow ? (c.text ? `<p class="card-text ${cardSize(c.text)}">${esc(c.text)}</p>` : '<p class="card-ready">📱 직접 보여 드릴게요</p>') : todayPick(c) + (c.why ? `<p class="card-why ${cardSize(c.why)}">${esc(c.why)}</p>` : ''))
+      : `<div class="card-state"><b>${mark}</b><span>${st === 'wait' && !p.connected ? '연결 끊김' : label}</span></div>`;
+    return `<li class="card ${st} ${p.connected ? '' : 'off'}" data-act="spot" data-id="${p.id}" data-st="${st}" data-k="${stage}${p.id}${st}${all ? 'A' : ''}" role="button" tabindex="0" aria-label="${esc(p.name)} · ${label}">
+      <div class="card-who">${face(p)}<b>${esc(p.name)}</b></div>
+      <div class="card-body">${body}</div>
     </li>`;
   }).join('');
+  const count = `제출 ${sent} / ${n}명${opened ? ` · 공개 ${opened}명` : ''}`;
   let top;
+  let list;
   if (sp) {
+    // 한 사람 공개: 그 사람 답만 크게, 나머지 사람은 아래 한 줄 이름 카드로
     const c = d.cards[sp.id];
-    const say = !c ? '' : isNow ? (c.text ? `<p class="spot-say ${cardSize(c.text)}">“${esc(c.text)}”</p>` : '') : `${todayPick(c, true)}${c.why ? `<p class="spot-say ${cardSize(c.why)}">“${esc(c.why)}”</p>` : ''}`;
-    top = `<div class="spot-banner" data-k="spot-${stage}-${sp.id}">
-      <div class="spot-who">${face(sp)}<div><span class="spot-tag">🎤 지금 이야기하는 사람</span><h1>${esc(sp.name)} <small>님의 ${isNow ? '요즘' : '오늘'}</small></h1></div></div>
-      <div class="spot-main">${say || `<p class="spot-say md none">${isNow ? '사진이나 물건을 보여 주세요' : '오늘의 나를 들려 주세요'}</p>`}</div>
+    let main;
+    if (!c) main = `<p class="reveal-say md none">아직 제출 전이에요</p><p class="reveal-note">휴대폰에서 제출하면 바로 여기에 보여요</p>`;
+    else if (isNow) main = c.text ? `<p class="reveal-say ${cardSize(c.text)}">“${esc(c.text)}”</p><p class="reveal-note">사진이나 물건을 보여 주며 이야기해 주세요</p>` : '<p class="reveal-say md">📱 직접 보여 드릴게요</p><p class="reveal-note">사진이나 물건을 보여 주며 이야기해 주세요</p>';
+    else main = `${todayPick(c, true)}${c.why ? `<p class="reveal-say why ${cardSize(c.why)}">“${esc(c.why)}”</p>` : ''}`;
+    top = `<div class="reveal" data-k="reveal-${stage}-${sp.id}${c ? 'c' : ''}">
+      <div class="reveal-top">
+        <div class="reveal-who">${face(sp)}<div><span class="spot-tag">🎤 지금 공개</span><h1>${esc(sp.name)} <small>님의 ${isNow ? '요즘' : '오늘'}</small></h1></div></div>
+        <span class="reveal-count">${count}</span>
+      </div>
+      <div class="reveal-main">${main}</div>
     </div>`;
-  } else if (isNow) {
-    top = head(`${STAGES.now.no} ${STAGES.now.name}`, '사진첩 최근 사진 한 장 <em>또는</em> 가방 속 물건 하나', '“이게 요즘의 나예요” 하고 보여 주세요 · 한 줄 설명은 휴대폰에 적어도 좋아요(선택)');
+    list = `<ul class="cards strip" style="--n:${Math.max(n, 1)}">${cards}</ul>`;
   } else {
-    top = head(`${STAGES.today.no} ${STAGES.today.name}`, '오늘의 나는 어떤 <em>날씨</em>, 어떤 <em>노래</em>인가요?', '휴대폰에서 날씨 아이콘이나 노래 제목 하나를 고르고, 이유를 한 줄 적어 주세요');
+    if (all) top = head(`${STAGES[stage].no} ${STAGES[stage].name}`, isNow ? '모두의 <em>요즘</em>' : '모두의 <em>오늘</em>', '', 'small');
+    else if (isNow) top = head(`${STAGES.now.no} ${STAGES.now.name}`, '사진첩 최근 사진 한 장 <em>또는</em> 가방 속 물건 하나', '“이게 요즘의 나예요” 하고 보여 주세요 · 한 줄 설명은 휴대폰에 적어도 좋아요(선택)');
+    else top = head(`${STAGES.today.no} ${STAGES.today.name}`, '오늘의 나는 어떤 <em>날씨</em>, 어떤 <em>노래</em>인가요?', '휴대폰에서 날씨 아이콘이나 노래 제목 하나를 고르고, 이유를 한 줄 적어 주세요');
+    list = n
+      ? `<ul class="cards" data-cols="${cols(n)}" data-rows="${Math.ceil(n / cols(n))}">${cards}</ul>${dots(sent, n, '제출', opened ? `<span class="count-sub">공개 ${opened}명</span>` : '')}`
+      : '<div class="empty-box"><span>📱</span><b>아직 들어온 사람이 없어요</b><small>‘입장’ 단계의 QR로 들어와 주세요</small></div>';
   }
-  const n = G.players.length;
-  return `<div class="view v-people ${sp ? 'spotting' : ''}">${top}
-    ${n ? `<ul class="cards" data-cols="${cols(n)}" data-rows="${Math.ceil(n / cols(n))}">${cards}</ul>` : '<div class="empty-box"><span>📱</span><b>아직 들어온 사람이 없어요</b><small>‘입장’ 단계의 QR로 들어와 주세요</small></div>'}
-  </div>`;
+  return `<div class="view v-people ${sp ? 'spotting' : all ? 'all' : 'hidden'}">${top}${list}</div>`;
 }
 
 // ── ③ 상황 질문 ──
@@ -717,9 +778,12 @@ function ctxButtons() {
   if (G.stage === 'lobby') return '<button class="btn btn-primary btn-big" data-act="stage" data-v="now">① 요즘의 나 시작 ▶</button>';
   if (G.stage === 'now' || G.stage === 'today') {
     const g = G[G.stage];
-    const left = G.players.filter((p) => !g.said.includes(p.id) && p.id !== g.spot).length;
-    return (g.spot ? '<button class="btn btn-ghost btn-big" data-act="spot-off">하이라이트 끄기</button>' : '')
-      + `<button class="btn btn-primary btn-big" data-act="spot-next" ${G.players.length ? '' : 'disabled'}>${g.spot ? (left ? '다음 사람 ▶' : '마지막 사람 끝 ✓') : (g.said.length && left ? '다음 사람 ▶' : '첫 사람부터 ▶')}</button>`;
+    const left = restOf(g).length;
+    const all = canAll(g); // 들어온 답을 모두 공개한 뒤에만 '전체 보기'를 낸다
+    const showing = g.all && !g.spot;
+    return (g.spot ? '<button class="btn btn-ghost btn-big" data-act="spot-off">공개 닫기</button>' : '')
+      + (showing ? '<button class="btn btn-ghost btn-big" data-act="all-off">이름 카드로</button>' : all ? `<button class="btn ${left ? 'btn-ghost' : 'btn-primary'} btn-big" data-act="all-on">전체 보기 ▦</button>` : '')
+      + (left || !all ? `<button class="btn btn-primary btn-big" data-act="spot-next" ${left ? '' : 'disabled'}>${g.spot || g.said.length ? '다음 사람 ▶' : '첫 사람 공개 ▶'}</button>` : '');
   }
   const c = G.q.cur;
   if (!c) return '';
@@ -730,7 +794,11 @@ function ctxButtons() {
 function hint() {
   if (G.debate) return '';
   if (G.stage === 'lobby') return '모두 들어오면 시작해요 · 단계는 위쪽 단추로 아무 때나 오갈 수 있어요';
-  if (G.stage === 'now' || G.stage === 'today') return '카드를 누르면 그 사람 차례로 표시돼요 · → 키 = 다음 사람';
+  if (G.stage === 'now' || G.stage === 'today') {
+    const g = G[G.stage];
+    if (g.spot) return '이름 카드 = 그 사람 답 공개 · → 키 = 다음 사람';
+    return g.all ? '카드를 누르면 그 사람 답만 다시 크게 보여요' : '제출해도 TV에는 안 보여요 · 이름 카드를 누르면 그 사람 답만 공개돼요';
+  }
   if (!G.q.cur) return '질문을 눌러 띄워 주세요';
   return G.q.cur.open ? '카드를 누르면 주인이 보여요(다시 누르면 숨김)' : '';
 }
@@ -953,6 +1021,8 @@ function act(b) {
     case 'spot': if (P(id)) setSpot(id); break;
     case 'spot-next': nextSpot(); break;
     case 'spot-off': { const d = G[G.stage]; if (d && d.spot) setSpot(d.spot); break; }
+    case 'all-on': setAll(true); break;
+    case 'all-off': setAll(false); break;
     case 'q-ask': askQ(sid); break;
     case 'q-back': {
       const n = G.q.cur ? Object.keys(G.q.cur.answers).length : 0;
@@ -1095,8 +1165,9 @@ function init() {
   const saved = params.has('new') ? null : loadSaved();
   if (params.has('new')) history.replaceState(null, '', location.pathname);
   if (saved) {
+    // 예전 버전이 저장한 기록에 없는 값(예: now.all)은 처음 값으로 채운다
     const f = freshState(saved.code);
-    G = Object.assign(f, saved);
+    G = Object.assign({}, f, saved);
     for (const k of ['now', 'today', 'q', 'next']) G[k] = Object.assign(f[k], saved[k] || {});
     if (!STAGES[G.stage]) G.stage = 'lobby';
     G.players.forEach((p) => { p.connected = false; }); // 휴대폰이 다시 붙으면 켜진다

@@ -13,7 +13,7 @@ const SAY = ['젓가락으로 눌러 주는 건 매너', '내 연인이면 싫�
 /** 카드 글이 잘리지 않았는지: 카드 안쪽 내용이 카드 높이를 넘지 않고, 화면에 가로 넘침이 없는지 */
 const fits = (tv) => tv.evaluate(() => {
   const bad = [];
-  for (const c of document.querySelectorAll('#dynView .card, #dynView .q-row, #dynView .vs-side, #dynView .spot-banner')) {
+  for (const c of document.querySelectorAll('#dynView .card, #dynView .q-row, #dynView .vs-side, #dynView .reveal, #dynView .reveal-main')) {
     if (c.scrollHeight > c.clientHeight + 2 || c.scrollWidth > c.clientWidth + 2) bad.push(c.innerText.slice(0, 20));
     const r = c.getBoundingClientRect();
     if (r.bottom > innerHeight + 1 || r.right > innerWidth + 1) bad.push('밖: ' + c.innerText.slice(0, 20));
@@ -65,9 +65,16 @@ try {
     if (NOW[i]) { await p.fill('#nowInput', NOW[i]); await p.click('#nowForm button.btn-primary'); } else await p.click('[data-act="now-skip"]');
   }));
   check('카드 8장', await until(() => G(tv, () => Object.keys(window.__talk.G.now.cards).length === 8)));
-  await both('01-now');
+  await both('01-now-hidden');
   await tv.click(`.card[data-id="${ids[2]}"]`);
-  await both('02-now-spot-long');
+  await both('02-now-reveal-long');
+  await tv.click(`.card[data-id="${ids[1]}"]`);
+  await both('02b-now-reveal-noline');
+  for (const id of ids) await tv.click(`.card[data-id="${id}"]`);
+  await both('02c-now-reveal-last');
+  await tv.click('#ctx [data-act="all-on"]');
+  check('① 전체 보기: 8명 답이 모두 보임', await until(async () => { const t = await tv.evaluate(() => document.querySelector('#dynView').innerText); return NOW.filter(Boolean).every((x) => t.includes([...x].slice(0, 40).join(''))); }));
+  await both('02d-now-all');
 
   step('② 오늘의 나');
   await tv.click('#steps [data-v="today"]');
@@ -79,11 +86,14 @@ try {
     await p.click('#todayForm button.btn-primary');
   }));
   check('카드 8장', await until(() => G(tv, () => Object.keys(window.__talk.G.today.cards).length === 8)));
-  await both('03-today');
+  await both('03-today-hidden');
   await tv.click(`.card[data-id="${ids[2]}"]`);
-  await both('04-today-spot-long');
+  await both('04-today-reveal-long');
   await tv.click(`.card[data-id="${ids[7]}"]`);
-  await both('05-today-spot-song');
+  await both('05-today-reveal-song');
+  for (const id of ids) await tv.click(`.card[data-id="${id}"]`);
+  await tv.click('#ctx [data-act="all-on"]');
+  await both('05b-today-all');
 
   step('③ 상황 질문');
   await tv.click('#steps [data-v="q"]');

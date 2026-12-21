@@ -98,6 +98,7 @@ body.locked > :not(#gate) { visibility: hidden; }
 .dots i { width: 1.4rem; height: 1.4rem; border-radius: 50%; background: var(--ivory-3); transition: background 0.2s ease, transform 0.2s ease; }
 .dots i.on { background: var(--teal); transform: scale(1.12); }
 .count-n { font-size: 2rem; color: var(--walnut); }
+.count-sub { font-size: 1.3rem; font-weight: 700; color: var(--teal-dark); background: var(--teal-soft); border-radius: 999px; padding: 0.2em 0.9em; }
 .empty-box { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.5rem; background: var(--paper); border-radius: 1.6rem; border: 0.14rem dashed var(--ivory-3); }
 .empty-box span { font-size: 4rem; line-height: 1.2; }
 .empty-box b { font-size: 2.1rem; }
@@ -131,11 +132,36 @@ body.locked > :not(#gate) { visibility: hidden; }
 .card-text.xs { font-size: 1.2rem; }
 .card-wait { font-size: 1.3rem; color: var(--walnut-soft); }
 .card-ready { font-size: 1.45rem; font-weight: 500; color: var(--teal-dark); }
-.card.wait { background: rgba(255, 253, 248, 0.55); box-shadow: inset 0 0 0 0.12rem var(--ivory-3); }
 .card.off .card-who { opacity: 0.55; }
-.card.said:not(.on) { background: var(--ivory-2); box-shadow: none; }
-.card.dim { opacity: 0.5; }
-.card.on { border-color: var(--pop); box-shadow: 0 0.5rem 1.4rem rgba(240, 89, 43, 0.28); transform: translateY(-0.15rem); }
+/* ①·② 이름 카드: 답은 적지 않고 상태만 보여 준다(뒤집힌 카드 = 제출 완료, 눌러서 공개) */
+.card-state { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; text-align: center; }
+.card-state b { font-family: var(--font-title); font-weight: 400; font-size: 3.2rem; line-height: 1.05; }
+.card-state span { font-size: 1.4rem; font-weight: 700; line-height: 1.25; }
+.card.wait { background: rgba(255, 253, 248, 0.55); box-shadow: inset 0 0 0 0.12rem var(--ivory-3); color: var(--walnut-soft); }
+.card.wait .card-state b { color: var(--ivory-3); }
+.card.back { color: var(--ivory); background: repeating-linear-gradient(45deg, rgba(247, 241, 230, 0.06) 0 0.7rem, transparent 0.7rem 1.4rem), var(--walnut-dark); box-shadow: 0 0.2rem 0.7rem rgba(58, 42, 32, 0.28); }
+.card.back .card-state b { color: var(--butter); }
+.card.back:hover { border-color: var(--butter); transform: translateY(-0.12rem); }
+.card.opened, .card.talked { background: var(--ivory-2); box-shadow: none; color: var(--walnut); }
+.card.opened .card-state b, .card.talked .card-state b { color: var(--teal); }
+.card.opened:hover { border-color: var(--teal); }
+.card.on { border-color: var(--pop); box-shadow: 0 0.5rem 1.4rem rgba(240, 89, 43, 0.28); }
+.card.on .card-state { color: var(--pop-dark); }
+.card.back.fresh, .card.opened.fresh { animation: flip-card 0.4s ease; }
+@keyframes flip-card { from { transform: rotateY(80deg); opacity: 0.3; } to { transform: rotateY(0); opacity: 1; } }
+/* 전체 보기: 공개를 마친 답을 카드에 적어 모아 본다 */
+.v-people.all .card.opened { background: var(--paper); color: var(--walnut-dark); box-shadow: 0 0.15rem 0.5rem rgba(58, 42, 32, 0.09); }
+/* 한 사람 공개 중: 이름 카드는 아래 한 줄로 작게 */
+.cards.strip { flex: none; height: 5.4rem; grid-template-columns: repeat(var(--n, 8), minmax(0, 14rem)); grid-auto-rows: 1fr; justify-content: center; gap: 0.45rem; }
+.cards.strip .card { justify-content: center; gap: 0.1rem; padding: 0.35rem 0.4rem; border-radius: 1rem; border-width: 0.16rem; text-align: center; }
+.cards.strip .card-who { justify-content: center; }
+.cards.strip .card-who .face { display: none; }
+.cards.strip .card-who b { font-size: 1.05rem; letter-spacing: -0.02em; }
+.cards.strip .card-body { flex: none; }
+.cards.strip .card-state { flex-direction: row; gap: 0.3rem; opacity: 0.92; }
+.cards.strip .card-state b { font-size: 1.15rem; line-height: 1.2; }
+.cards.strip .card-state span { font-size: 0.9rem; font-weight: 500; }
+.cards.strip .card.on { transform: translateY(-0.2rem); }
 /* 사람이 적어 카드가 클 때는 글자도 키운다 */
 .cards[data-cols='1'] .card, .cards[data-cols='2'] .card, .cards[data-cols='3'] .card { padding: 1.1rem 1.4rem; }
 .cards[data-cols='1'] .card-text.lg, .cards[data-cols='2'] .card-text.lg, .cards[data-cols='3'] .card-text.lg { font-size: 2.6rem; }
@@ -156,27 +182,37 @@ body.locked > :not(#gate) { visibility: hidden; }
 .cards[data-cols='1'] .pick-e, .cards[data-cols='2'] .pick-e, .cards[data-cols='3'] .pick-e { font-size: 3.4rem; }
 .cards[data-cols='1'] .pick b, .cards[data-cols='2'] .pick b, .cards[data-cols='3'] .pick b { font-size: 2.2rem; }
 .cards[data-cols='1'] .card-why, .cards[data-cols='2'] .card-why, .cards[data-cols='3'] .card-why { font-size: 1.6rem; }
-.pick.big .pick-e { font-size: 3.6rem; }
-.pick.big b { font-size: 2.7rem; }
-.pick.big.song b.md { font-size: 2.3rem; }
-.pick.big.song b.sm { font-size: 1.9rem; }
 
-/* 말할 차례: 위쪽 큰 안내 띠 */
-.spot-banner { flex: none; height: 9.6rem; display: flex; align-items: center; gap: 2rem; background: var(--walnut-dark); color: var(--ivory); border-radius: 1.6rem; padding: 1rem 2.2rem; box-shadow: 0 0.5rem 1.4rem rgba(58, 42, 32, 0.25); }
-.spot-banner.fresh { animation: pop-in 0.3s ease; }
-.spot-who { flex: none; display: flex; align-items: center; gap: 1.1rem; }
-.spot-who .face { font-size: 3.2rem; box-shadow: 0 0 0 0.3rem rgba(247, 241, 230, 0.25); }
+/* 한 사람 공개: 누른 사람의 답만 화면 가득 크게 */
+.reveal { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.6rem; background: var(--walnut-dark); color: var(--ivory); border-radius: 1.8rem; padding: 1.5rem 2.4rem 1.8rem; box-shadow: 0 0.5rem 1.4rem rgba(58, 42, 32, 0.25); overflow: hidden; }
+.reveal.fresh { animation: pop-in 0.3s ease; }
+.reveal.fresh .reveal-main { animation: flip-in 0.5s ease; transform-origin: 50% 0; }
+.reveal-top { flex: none; display: flex; align-items: center; justify-content: space-between; gap: 1.5rem; }
+.reveal-who { min-width: 0; display: flex; align-items: center; gap: 1.1rem; }
+.reveal-who .face { font-size: 2.8rem; box-shadow: 0 0 0 0.3rem rgba(247, 241, 230, 0.25); }
 .spot-tag { display: inline-block; font-size: 1.05rem; font-weight: 700; color: #fff; background: var(--pop); border-radius: 999px; padding: 0.2em 0.9em; }
-.spot-who h1 { font-family: var(--font-body); font-weight: 700; font-size: 3.4rem; line-height: 1.2; white-space: nowrap; }
-.spot-who h1 small { font-size: 0.45em; font-weight: 400; color: var(--ivory-3); }
-.spot-main { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: center; gap: 0.3rem; border-left: 0.14rem solid rgba(247, 241, 230, 0.2); padding-left: 2rem; }
-.spot-main .pick b { color: var(--butter); }
-.spot-say { font-weight: 500; line-height: 1.3; color: var(--ivory); }
-.spot-say.lg { font-size: 2.9rem; }
-.spot-say.md { font-size: 2.3rem; }
-.spot-say.sm, .spot-say.xs { font-size: 1.85rem; }
-.spot-main .pick + .spot-say { font-size: 1.7rem; color: var(--ivory-3); }
-.spot-say.none { color: var(--ivory-3); font-weight: 400; }
+.reveal-who h1 { font-family: var(--font-body); font-weight: 700; font-size: 3rem; line-height: 1.2; white-space: nowrap; }
+.reveal-who h1 small { font-size: 0.5em; font-weight: 400; color: var(--ivory-3); }
+.reveal-count { flex: none; font-size: 1.15rem; font-weight: 500; color: var(--ivory-3); background: rgba(247, 241, 230, 0.1); border-radius: 999px; padding: 0.35em 1.1em; white-space: nowrap; }
+.reveal-main { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1rem; text-align: center; border-top: 0.14rem solid rgba(247, 241, 230, 0.16); padding-top: 0.8rem; }
+.reveal-say { font-weight: 700; line-height: 1.28; color: var(--ivory); max-width: 100%; }
+.reveal-say.lg { font-size: 5.6rem; }
+.reveal-say.md { font-size: 4.5rem; }
+.reveal-say.sm, .reveal-say.xs { font-size: 3.6rem; }
+.reveal-say.none { color: var(--ivory-3); font-weight: 400; }
+.reveal-say.why { font-weight: 500; color: var(--ivory); }
+.reveal-say.why.lg { font-size: 3.4rem; }
+.reveal-say.why.md { font-size: 3rem; }
+.reveal-say.why.sm, .reveal-say.why.xs { font-size: 2.5rem; }
+.reveal-note { font-size: 1.5rem; color: var(--ivory-3); }
+.reveal-main .pick { justify-content: center; gap: 1.2rem; max-width: 100%; }
+.reveal-main .pick b { color: var(--butter); }
+.reveal-main .pick.big .pick-e { font-size: 7rem; }
+.reveal-main .pick.big b { font-size: 5.6rem; font-weight: 900; }
+.reveal-main .pick.big.song .pick-e { font-size: 5rem; }
+.reveal-main .pick.big.song b.lg { font-size: 5rem; }
+.reveal-main .pick.big.song b.md { font-size: 4rem; }
+.reveal-main .pick.big.song b.sm { font-size: 3rem; }
 
 /* ── ③ 상황 질문 ── */
 .q-list { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 0.5rem; overflow-y: auto; padding: 0.2rem 5rem 0.4rem; scrollbar-width: thin; }

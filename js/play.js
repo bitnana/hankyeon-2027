@@ -351,16 +351,17 @@ function panelLobby() {
 function panelNow() {
   if (S.mine && !edit.now) {
     return `<div class="stage">${tag('now')}${doneBox('준비 완료!', S.mine.text ? `<p class="mine">“${esc(S.mine.text)}”</p>` : '<p class="mine none">설명 없이 직접 보여 줄게요</p>', 'now-edit')}
-      <p class="fine">내 차례가 되면 사진이나 물건을 보여 주며 이야기해요.</p></div>`;
+      <p class="fine">🙈 아직 TV에는 안 보여요. 내 차례에 진행자가 공개하면, 사진이나 물건을 보여 주며 이야기해요.</p></div>`;
   }
   return `<div class="stage">${tag('now')}
     <h1>“이게 요즘의 나예요”</h1>
     <p class="sub"><b>사진첩 최근 사진 한 장</b> 또는 <b>가방 속 물건 하나</b>를 골라 두세요. 내 차례에 보여 주며 이야기해요.</p>
     <form id="nowForm" class="stack">
-      <label for="nowInput">한 줄 설명 <small>(선택 · TV 카드에 이름과 함께 보여요)</small></label>
+      <label for="nowInput">한 줄 설명 <small>(선택 · 내 차례가 되면 TV에 공개돼요)</small></label>
       <input id="nowInput" data-draft="now" maxlength="${LINE_MAX}" placeholder="예) 주말마다 가는 동네 카페" autocomplete="off" enterkeyhint="send">
-      <button class="btn btn-primary btn-block">TV에 올리기</button>
+      <button class="btn btn-primary btn-block">제출하기</button>
       <button type="button" class="btn btn-ghost btn-block" data-act="now-skip">설명 없이 준비 완료</button>
+      <p class="fine">제출해도 TV에는 바로 안 보여요. 한 사람씩 공개해요.</p>
     </form>
   </div>`;
 }
@@ -372,8 +373,8 @@ function mineToday(c) {
 
 function panelToday() {
   if (S.mine && !edit.today) {
-    return `<div class="stage">${tag('today')}${doneBox('TV에 올렸어요', mineToday(S.mine), 'today-edit')}
-      <p class="fine">내 차례가 되면 왜 그렇게 골랐는지 들려주세요.</p></div>`;
+    return `<div class="stage">${tag('today')}${doneBox('제출했어요', mineToday(S.mine), 'today-edit')}
+      <p class="fine">🙈 아직 TV에는 안 보여요. 내 차례에 진행자가 공개하면, 왜 그렇게 골랐는지 들려주세요.</p></div>`;
   }
   const song = drafts.kind === 'song';
   return `<div class="stage">${tag('today')}
@@ -390,7 +391,8 @@ function panelToday() {
     : `<div class="weather" role="radiogroup" aria-label="오늘의 날씨">${WEATHER.map((w) => `<button type="button" class="w ${drafts.w === w.id ? 'on' : ''}" data-act="w" data-v="${w.id}" role="radio" aria-checked="${drafts.w === w.id}"><span>${w.e}</span><small>${w.l}</small></button>`).join('')}</div>`}
       <label for="whyInput">이유 한 줄</label>
       <input id="whyInput" data-draft="why" maxlength="${LINE_MAX}" placeholder="${song ? '예) 요즘 자꾸 생각나는 사람이 있어서' : '예) 일은 많은데 기분은 괜찮아서'}" autocomplete="off" enterkeyhint="send">
-      <button class="btn btn-primary btn-block">TV에 올리기</button>
+      <button class="btn btn-primary btn-block">제출하기</button>
+      <p class="fine">제출해도 TV에는 바로 안 보여요. 한 사람씩 공개해요.</p>
     </form>
   </div>`;
 }
@@ -496,15 +498,26 @@ function paint(el, html) {
   return true;
 }
 
+/** 지금 TV에 공개된 사람의 답(휴대폰 위쪽 안내 띠에 함께 보여 준다) */
+function spotCard() {
+  const c = S.spotCard;
+  if (!c) return '';
+  if (S.stage === 'now') return c.text ? `<span class="spot-card">“${esc(c.text)}”</span>` : '';
+  const w = c.kind === 'weather' ? weatherOf(c.v) : null;
+  return `<span class="spot-card">${w ? `${w.e} ${w.l}` : `🎵 ${esc(c.v)}`}${c.why ? ` · “${esc(c.why)}”` : ''}</span>`;
+}
+
 function renderRoom() {
   const st = STAGES[S.stage] || STAGES.lobby;
   $('#topStage').textContent = st.no ? `${st.no} ${st.name}` : '';
   $('#topMe').innerHTML = `<i class="face c${S.you.c}">${esc([...S.you.name][0] || '?')}</i>${esc(S.you.name)}`;
-  // 말할 차례 안내(요즘의 나 · 오늘의 나)
+  // 지금 공개 중인 사람 안내(요즘의 나 · 오늘의 나). 다른 사람 답은 TV에 공개된 그 사람 것만 보인다.
   const spot = $('#spot');
   spot.hidden = !S.spot;
   spot.className = S.spotMe ? 'me' : '';
-  spot.innerHTML = S.spotMe ? '🎤 <b>지금 내 차례예요!</b> 보여 주며 이야기해 주세요' : `🎤 지금은 <b>${esc(S.spot)}</b> 님 이야기를 듣는 중`;
+  spot.innerHTML = S.spotMe
+    ? `🎤 <b>지금 내 차례예요!</b> ${S.stage === 'today' ? '왜 그렇게 골랐는지 들려주세요' : '보여 주며 이야기해 주세요'}`
+    : `🎤 지금은 <b>${esc(S.spot)}</b> 님 이야기를 듣는 중${spotCard()}`;
   const html = S.stage === 'now' ? panelNow() : S.stage === 'today' ? panelToday() : S.stage === 'q' ? panelQ() : panelLobby();
   const panel = $('#panel');
   panel.dataset.view = S.stage + (S.stage === 'q' && S.q ? (S.q.open ? '-open' : S.q.mine && !edit.q ? '-sent' : '-form') : (S.stage === 'now' || S.stage === 'today') ? (S.mine && !edit[S.stage] ? '-sent' : '-form') : '');
