@@ -68,7 +68,7 @@ export const NEXT_INFO = {
   no: '오늘은 여기까지 👋',
 };
 
-export const NAME_MAX = 8; // 표시 이름
+export const NAME_MAX = 8; // 닉네임(저장 필드명은 name)
 export const LINE_MAX = 40; // '요즘의 나' 한 줄 설명, '오늘의 나' 이유
 export const SONG_MAX = 30; // 노래 제목
 export const ANSWER_MAX = 60; // 상황 질문 답

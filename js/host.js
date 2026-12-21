@@ -15,7 +15,7 @@ const COLORS = 8;
 
 let G = null;
 const conns = new Map(); // 참가자 id → 연결
-const pending = new Set(); // 아직 이름을 적는 중인 연결
+const pending = new Set(); // 아직 닉네임을 적는 중인 연결
 let peer = null;
 let netOk = false;
 
@@ -367,7 +367,7 @@ function dropConn(conn) {
   const p = P(conn._pid);
   if (!p || conns.get(p.id) !== conn) return;
   conns.delete(p.id);
-  p.connected = false; // 자리는 그대로 둔다: 같은 휴대폰이 다시 붙으면 이름·카드·답이 이어진다
+  p.connected = false; // 자리는 그대로 둔다: 같은 휴대폰이 다시 붙으면 닉네임·카드·답이 이어진다
   sync();
 }
 
@@ -396,7 +396,7 @@ function removePlayer(p) {
   delete G.next.votes[p.id];
 }
 
-/** 입장을 받지 못한다고 알린다. 연결은 그대로 둔다(이름을 바꿔 다시 시도할 수 있게). */
+/** 입장을 받지 못한다고 알린다. 연결은 그대로 둔다(닉네임을 바꿔 다시 시도할 수 있게). */
 function refuse(conn, reason) {
   try { conn.send({ t: 'reject', reason }); } catch { /* 무시 */ }
 }
@@ -432,7 +432,7 @@ function onHello(conn, m) {
   if (m.epoch && m.epoch !== G.epoch) return sendReset(conn);
   conn._key = key;
   const p = G.players.find((x) => x.key === key);
-  if (p) return attach(conn, p); // 새로고침·재접속: 이름과 올린 내용이 그대로 이어진다
+  if (p) return attach(conn, p); // 새로고침·재접속: 닉네임과 올린 내용이 그대로 이어진다
   pending.add(conn);
   try { conn.send({ t: 'welcome', epoch: G.epoch }); } catch { /* 무시 */ }
 }
@@ -441,7 +441,7 @@ function onJoin(conn, m) {
   if (!pending.has(conn) || !conn._key) return;
   const name = cleanText(m.name, NAME_MAX);
   if (!name) return refuse(conn, 'name');
-  // 같은 이름의 자리가 끊겨 있으면 그 사람이 다른 브라우저로 다시 들어온 것으로 본다(QR 앱 → Safari 등).
+  // 같은 닉네임의 자리가 끊겨 있으면 그 사람이 다른 브라우저로 다시 들어온 것으로 본다(QR 앱 → Safari 등).
   const mine = G.players.find((x) => !x.connected && x.name === name);
   if (mine) {
     mine.key = conn._key;
@@ -576,7 +576,7 @@ function renderLobbyStatic() {
   if (local) $('#localWarn').textContent = '⚠️ 지금 주소(localhost)는 이 컴퓨터에서만 열려요. 휴대폰으로 들어오려면 GitHub Pages 주소로 이 페이지를 여세요.';
 }
 
-/** 이름 첫 글자를 넣은 동그라미(사람마다 색이 다르다) */
+/** 닉네임 첫 글자를 넣은 동그라미(사람마다 색이 다르다) */
 const face = (p) => `<i class="face c${(p.id - 1) % COLORS}">${esc([...p.name][0] || '?')}</i>`;
 const cardSize = (t) => sizeClass(t, [[12, 'lg'], [24, 'md'], [40, 'sm'], [999, 'xs']]);
 const titleSize = (t) => sizeClass(t, [[14, 'xl'], [24, 'lg'], [36, 'md'], [999, 'sm']]);
@@ -603,14 +603,14 @@ function renderLobby() {
   paint($('#lobbyPeople'), cells.join(''));
 }
 
-// ── ① 요즘의 나 · ② 오늘의 나: 이름 카드는 뒤집힌 채로 두고, 누른 사람의 답만 크게 공개한다 ──
+// ── ① 요즘의 나 · ② 오늘의 나: 닉네임 카드는 뒤집힌 채로 두고, 누른 사람의 답만 크게 공개한다 ──
 function todayPick(c, big = false) {
   const w = c.kind === 'weather' ? weatherOf(c.v) : null;
   if (w) return `<div class="pick ${big ? 'big' : ''}"><span class="pick-e">${w.e}</span><b>${w.l}</b></div>`;
   return `<div class="pick song ${big ? 'big' : ''}"><span class="pick-e">🎵</span><b class="${sizeClass(c.v, [[10, 'lg'], [18, 'md'], [99, 'sm']])}">${esc(c.v)}</b></div>`;
 }
 
-/** 이름 카드에 적는 상태(답 내용은 여기 넣지 않는다) */
+/** 닉네임 카드에 적는 상태(답 내용은 여기 넣지 않는다) */
 const CARD_STATE = {
   on: ['🎤', '지금 공개 중'],
   back: ['?', '제출 완료'],
@@ -645,7 +645,7 @@ function viewPeople(stage) {
   let top;
   let list;
   if (sp) {
-    // 한 사람 공개: 그 사람 답만 크게, 나머지 사람은 아래 한 줄 이름 카드로
+    // 한 사람 공개: 그 사람 답만 크게, 나머지 사람은 아래 한 줄 닉네임 카드로
     const c = d.cards[sp.id];
     let main;
     if (!c) main = `<p class="reveal-say md none">아직 제출 전이에요</p><p class="reveal-note">휴대폰에서 제출하면 바로 여기에 보여요</p>`;
@@ -676,7 +676,7 @@ function viewQ() {
   if (!c) {
     const list = qs();
     const rows = list.map((q, i) => `<li><button class="q-row ${G.q.done.includes(q.id) ? 'done' : ''}" data-act="q-ask" data-id="${esc(q.id)}"><i>${G.q.done.includes(q.id) ? '✓' : i + 1}</i><span>${esc(q.text)}</span></button></li>`).join('');
-    return `<div class="view v-qpick">${head(`${STAGES.q.no} ${STAGES.q.name}`, '어떤 상황을 꺼내 볼까요?', '질문을 누르면 TV와 휴대폰에 떠요 · 답은 이름 없이 모아서 보여 줘요', 'small')}
+    return `<div class="view v-qpick">${head(`${STAGES.q.no} ${STAGES.q.name}`, '어떤 상황을 꺼내 볼까요?', '질문을 누르면 TV와 휴대폰에 떠요 · 답은 닉네임 없이 모아서 보여 줘요', 'small')}
       ${list.length ? `<ul class="q-list ${list.length > 7 ? 'many' : ''}">${rows}</ul>` : '<div class="empty-box"><span>🫥</span><b>질문이 없어요</b><small>아래 ‘질문·논쟁 편집’에서 추가해 주세요</small></div>'}
     </div>`;
   }
@@ -724,7 +724,7 @@ function viewDebate() {
   }
   const n = Object.keys(d.answers).length;
   if (!d.revealed) {
-    return `<div class="view v-debate">${head('⚡ 즉석 논쟁 · 한 줄 의견', esc(d.text), '휴대폰에 한 줄로 적어 주세요 · 이름 없이 모아서 보여 줘요', 'debate big')}
+    return `<div class="view v-debate">${head('⚡ 즉석 논쟁 · 한 줄 의견', esc(d.text), '휴대폰에 한 줄로 적어 주세요 · 닉네임 없이 모아서 보여 줘요', 'debate big')}
       <div class="wait-box">${dots(n, total, '의견')}</div>
     </div>`;
   }
@@ -782,7 +782,7 @@ function ctxButtons() {
     const all = canAll(g); // 들어온 답을 모두 공개한 뒤에만 '전체 보기'를 낸다
     const showing = g.all && !g.spot;
     return (g.spot ? '<button class="btn btn-ghost btn-big" data-act="spot-off">공개 닫기</button>' : '')
-      + (showing ? '<button class="btn btn-ghost btn-big" data-act="all-off">이름 카드로</button>' : all ? `<button class="btn ${left ? 'btn-ghost' : 'btn-primary'} btn-big" data-act="all-on">전체 보기 ▦</button>` : '')
+      + (showing ? '<button class="btn btn-ghost btn-big" data-act="all-off">닉네임 카드로</button>' : all ? `<button class="btn ${left ? 'btn-ghost' : 'btn-primary'} btn-big" data-act="all-on">전체 보기 ▦</button>` : '')
       + (left || !all ? `<button class="btn btn-primary btn-big" data-act="spot-next" ${left ? '' : 'disabled'}>${g.spot || g.said.length ? '다음 사람 ▶' : '첫 사람 공개 ▶'}</button>` : '');
   }
   const c = G.q.cur;
@@ -796,8 +796,8 @@ function hint() {
   if (G.stage === 'lobby') return '모두 들어오면 시작해요 · 단계는 위쪽 단추로 아무 때나 오갈 수 있어요';
   if (G.stage === 'now' || G.stage === 'today') {
     const g = G[G.stage];
-    if (g.spot) return '이름 카드 = 그 사람 답 공개 · → 키 = 다음 사람';
-    return g.all ? '카드를 누르면 그 사람 답만 다시 크게 보여요' : '제출해도 TV에는 안 보여요 · 이름 카드를 누르면 그 사람 답만 공개돼요';
+    if (g.spot) return '닉네임 카드 = 그 사람 답 공개 · → 키 = 다음 사람';
+    return g.all ? '카드를 누르면 그 사람 답만 다시 크게 보여요' : '제출해도 TV에는 안 보여요 · 닉네임 카드를 누르면 그 사람 답만 공개돼요';
   }
   if (!G.q.cur) return '질문을 눌러 띄워 주세요';
   return G.q.cur.open ? '카드를 누르면 주인이 보여요(다시 누르면 숨김)' : '';
@@ -871,7 +871,7 @@ function renderComposer() {
       </div>
       ${cp.type === 'vote'
     ? `<div class="cp-line cp-opts"><input name="a" maxlength="${OPT_MAX}" placeholder="선택지 A" value="${esc(cp.a)}" aria-label="선택지 A"><i>vs</i><input name="b" maxlength="${OPT_MAX}" placeholder="선택지 B" value="${esc(cp.b)}" aria-label="선택지 B"></div>`
-    : '<p class="cp-note">휴대폰에 한 줄 의견 입력 칸이 뜨고, TV에는 이름 없이 모아서 보여 줘요.</p>'}
+    : '<p class="cp-note">휴대폰에 한 줄 의견 입력 칸이 뜨고, TV에는 닉네임 없이 모아서 보여 줘요.</p>'}
       <div class="cp-line cp-end">
         <label class="cp-keep"><input type="checkbox" name="keep" ${cp.keep ? 'checked' : ''}> 아래 목록에도 저장</label>
         <span class="cp-err">${esc(cp.err)}</span>
@@ -995,7 +995,7 @@ function saveEd() {
 // ───────────────────────── 창: 리셋 확인 · 설문 QR ─────────────────────────
 function openConfirm() {
   const n = G.players.length;
-  $('#cfSub').innerHTML = `${n ? `지금 참가자 <b>${n}명</b>의 이름과 올린 내용이 사라져요. ` : ''}방 코드 <b>${esc(G.code)}</b>와 QR, 고쳐 둔 질문·논쟁 목록은 그대로예요.`;
+  $('#cfSub').innerHTML = `${n ? `지금 참가자 <b>${n}명</b>의 닉네임과 올린 내용이 사라져요. ` : ''}방 코드 <b>${esc(G.code)}</b>와 QR, 고쳐 둔 질문·논쟁 목록은 그대로예요.`;
   $('#confirm').hidden = false;
   $('#cfNo').focus(); // 엔터·스페이스바를 잘못 눌러도 취소가 되게
 }

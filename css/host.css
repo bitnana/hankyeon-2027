@@ -133,7 +133,7 @@ body.locked > :not(#gate) { visibility: hidden; }
 .card-wait { font-size: 1.3rem; color: var(--walnut-soft); }
 .card-ready { font-size: 1.45rem; font-weight: 500; color: var(--teal-dark); }
 .card.off .card-who { opacity: 0.55; }
-/* ①·② 이름 카드: 답은 적지 않고 상태만 보여 준다(뒤집힌 카드 = 제출 완료, 눌러서 공개) */
+/* ①·② 닉네임 카드: 답은 적지 않고 상태만 보여 준다(뒤집힌 카드 = 제출 완료, 눌러서 공개) */
 .card-state { flex: 1; min-height: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 0.15rem; text-align: center; }
 .card-state b { font-family: var(--font-title); font-weight: 400; font-size: 3.2rem; line-height: 1.05; }
 .card-state span { font-size: 1.4rem; font-weight: 700; line-height: 1.25; }
@@ -151,7 +151,7 @@ body.locked > :not(#gate) { visibility: hidden; }
 @keyframes flip-card { from { transform: rotateY(80deg); opacity: 0.3; } to { transform: rotateY(0); opacity: 1; } }
 /* 전체 보기: 공개를 마친 답을 카드에 적어 모아 본다 */
 .v-people.all .card.opened { background: var(--paper); color: var(--walnut-dark); box-shadow: 0 0.15rem 0.5rem rgba(58, 42, 32, 0.09); }
-/* 한 사람 공개 중: 이름 카드는 아래 한 줄로 작게 */
+/* 한 사람 공개 중: 닉네임 카드는 아래 한 줄로 작게 */
 .cards.strip { flex: none; height: 5.4rem; grid-template-columns: repeat(var(--n, 8), minmax(0, 14rem)); grid-auto-rows: 1fr; justify-content: center; gap: 0.45rem; }
 .cards.strip .card { justify-content: center; gap: 0.1rem; padding: 0.35rem 0.4rem; border-radius: 1rem; border-width: 0.16rem; text-align: center; }
 .cards.strip .card-who { justify-content: center; }

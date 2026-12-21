@@ -17,6 +17,7 @@ body.phone { min-height: 100dvh; display: flex; flex-direction: column; backgrou
 .stack input:focus, .stack textarea:focus { outline: 0; border-color: var(--pop); }
 .code-input { text-align: center; font-size: 2rem !important; letter-spacing: 0.4em; font-family: var(--font-title); }
 .stack .btn { font-size: 1.15rem; padding: 0.85em 1em; }
+.field-help { font-size: 0.9rem; line-height: 1.45; color: var(--walnut-soft); margin-top: -0.2rem; }
 .err { color: var(--pop-dark); font-weight: 700; font-size: 0.95rem; }
 .fine { font-size: 0.88rem; line-height: 1.5; color: var(--walnut-soft); text-align: center; }
 .sub { font-size: 1.05rem; line-height: 1.55; color: var(--walnut); }

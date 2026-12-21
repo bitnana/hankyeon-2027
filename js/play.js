@@ -1,11 +1,11 @@
 // 한켠 토크 · 참가자(휴대폰) 화면
-// QR로 들어와 표시 이름만 적는다(나이·사는 곳·직업은 묻지 않는다). TV(호스트)가 보내 주는 상태(state)에 맞춰 화면을 그린다.
+// QR로 들어와 닉네임만 적는다(이름·나이·사는 곳·직업은 묻지 않는다). 저장·전송 필드명은 예전 그대로 name 이다. TV(호스트)가 보내 주는 상태(state)에 맞춰 화면을 그린다.
 // 즉석 논쟁·2차 참여 투표는 하던 화면 "위로" 뜬다: 아래 화면은 건드리지 않아서, 닫히면 적던 내용 그대로 돌아온다.
 import { $, $$, esc, cleanText, peerId, newPeer, keepAwake, STAGES, WEATHER, weatherOf, NEXT_INFO, NAME_MAX, LINE_MAX, SONG_MAX, ANSWER_MAX, SAY_MAX } from './common.js';
 import { relayDial, relayOk } from './relay.js';
 
 const ME_KEY = 'talk-me-v1';
-const NAME_KEY = 'talk-name-v1'; // 지난번에 쓴 이름(다시 들어올 때 미리 채워 준다)
+const NAME_KEY = 'talk-name-v1'; // 지난번에 쓴 닉네임(다시 들어올 때 미리 채워 준다)
 const DRAFT_KEY = 'talk-draft-v1'; // 적다 만 내용(새로고침해도 남게)
 const NOTE_KEY = 'talk-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
 const params = new URLSearchParams(location.search);
@@ -32,7 +32,7 @@ function wipeSaved() {
 const savedMe = readJson(localStorage, ME_KEY) || {};
 const resuming = !!(room && room.length === 4 && savedMe.room === room && savedMe.key);
 if (!resuming) wipeSaved();
-// key: 이 휴대폰을 알아보는 임의 값(이름 아님). epoch: TV가 알려 준 리셋 회차.
+// key: 이 휴대폰을 알아보는 임의 값(닉네임 아님). epoch: TV가 알려 준 리셋 회차.
 const me = Object.assign({ room: '', key: '', epoch: '' }, resuming ? savedMe : {});
 if (!me.key) me.key = randomKey();
 const saveMe = () => writeJson(localStorage, ME_KEY, me);
@@ -51,8 +51,8 @@ const saveDrafts = () => writeJson(sessionStorage, DRAFT_KEY, { room, d: drafts 
 
 // ───────────────────────── 상태 ─────────────────────────
 let mode = room.length === 4 ? 'live' : 'form'; // 'form' 방 코드 입력 | 'live' 방에 연결(시도) 중
-let welcomed = false; // TV가 "처음 보는 휴대폰"이라고 답했다(이름을 적으면 들어갈 수 있다)
-let wantName = ''; // 이름을 적고 '들어가기'를 눌렀다(연결되는 대로 보낸다)
+let welcomed = false; // TV가 "처음 보는 휴대폰"이라고 답했다(닉네임을 적으면 들어갈 수 있다)
+let wantName = ''; // 닉네임을 적고 '들어가기'를 눌렀다(연결되는 대로 보낸다)
 let S = null; // TV가 보낸 최신 상태
 let joinErr = '';
 let stopped = '';
@@ -195,7 +195,7 @@ function onData(m) {
   if (!m || typeof m !== 'object') return;
   switch (m.t) {
     case 'welcome':
-      // 아직 입장 전: 이름을 적으면 들어갈 수 있다. 이미 '들어가기'를 눌러 뒀으면 바로 보낸다.
+      // 아직 입장 전: 닉네임을 적으면 들어갈 수 있다. 이미 '들어가기'를 눌러 뒀으면 바로 보낸다.
       linked();
       welcomed = true;
       S = null;
@@ -218,7 +218,7 @@ function onData(m) {
     case 'reject':
       joinErr = {
         full: '방이 꽉 찼어요 (최대 8명).',
-        name: '이름을 적어 주세요.',
+        name: '닉네임을 적어 주세요.',
       }[m.reason] || '들어갈 수 없어요. 다시 시도해 주세요.';
       wantName = '';
       render();
@@ -240,7 +240,7 @@ function onData(m) {
       break;
     case 'reset':
       // 관리자가 '전체 리셋'을 눌렀다(또는 리셋 전 기록으로 다시 붙으려 했다).
-      // 저장된 기록을 지우고 처음(이름 적기)부터 다시 들어간다. 방 코드는 주소에 남아 있다.
+      // 저장된 기록을 지우고 처음(닉네임 적기)부터 다시 들어간다. 방 코드는 주소에 남아 있다.
       wipeSaved();
       try { sessionStorage.setItem(NOTE_KEY, '1'); } catch { /* 무시 */ }
       gen++;
@@ -306,17 +306,18 @@ function viewForm() {
     <p class="fine">TV의 QR을 찍으면 방 코드 없이 바로 들어와요.</p>`);
 }
 
-/** 이름 적기: 연결을 기다리지 않고 바로 보여 준다(연결은 뒤에서 붙는다). */
+/** 닉네임 적기: 연결을 기다리지 않고 바로 보여 준다(연결은 뒤에서 붙는다). */
 function viewName() {
   return hero(`
     ${resetNote ? RESET_NOTE : ''}
     <form id="nameForm" class="stack">
-      <label for="nameInput">오늘 불릴 이름 <small>(${NAME_MAX}자까지 · 별명도 좋아요)</small></label>
-      <input id="nameInput" data-draft="name" maxlength="${NAME_MAX}" placeholder="이름 또는 별명" autocomplete="off" autocapitalize="off" enterkeyhint="go">
+      <label for="nameInput">불리고 싶은 닉네임 <small>(${NAME_MAX}자까지)</small></label>
+      <input id="nameInput" data-draft="name" maxlength="${NAME_MAX}" placeholder="닉네임" autocomplete="off" autocapitalize="off" enterkeyhint="go">
+      <p class="field-help">오늘 불릴 닉네임을 적어 주세요 (실명 아니어도 돼요)</p>
       ${joinErr ? `<p class="err">${esc(joinErr)}</p>` : ''}
       <button class="btn btn-primary btn-block">들어가기</button>
     </form>
-    <p class="fine">나이·사는 곳·직업은 묻지 않아요. 이름만 적으면 돼요.</p>`);
+    <p class="fine">이름·나이·사는 곳·직업은 묻지 않아요. 닉네임만 적으면 돼요.</p>`);
 }
 
 function viewConnecting() {
@@ -410,17 +411,17 @@ function panelQ() {
   if (q.open) {
     return `<div class="stage">${head}
       <div class="done-box"><div class="done-check eye">👀</div><h2>TV에 답이 공개됐어요</h2>
-      <p class="sub">이름 없이 섞여 있어요. 누구 답인지 맞혀 보세요!</p>
+      <p class="sub">닉네임 없이 섞여 있어요. 누구 답인지 맞혀 보세요!</p>
       ${q.mine ? `<p class="mine">내 답 · “${esc(q.mine)}”</p>` : '<p class="mine none">이번 질문은 답을 내지 않았어요</p>'}</div>
     </div>`;
   }
   if (q.mine && !edit.q) {
     return `<div class="stage">${head}${doneBox('답을 보냈어요', `<p class="mine">“${esc(q.mine)}”</p>`, 'q-edit')}
-      <p class="fine">TV에는 이름 없이 보여요. 공개 전까지 고칠 수 있어요.</p></div>`;
+      <p class="fine">TV에는 닉네임 없이 보여요. 공개 전까지 고칠 수 있어요.</p></div>`;
   }
   return `<div class="stage">${head}
     <form id="qForm" class="stack">
-      <label for="qInput">내 답 <small>(이름 없이 TV에 보여요)</small></label>
+      <label for="qInput">내 답 <small>(닉네임 없이 TV에 보여요)</small></label>
       <textarea id="qInput" data-draft="q${q.id}" maxlength="${ANSWER_MAX}" rows="3" placeholder="솔직하게 한두 줄" enterkeyhint="send"></textarea>
       <button class="btn btn-primary btn-block">보내기</button>
     </form>
@@ -451,12 +452,12 @@ function overDebate() {
     return `<div class="ov debate">${head}
       <div class="done-box dark"><div class="done-check">✓</div><h2>${d.revealed ? 'TV에 의견이 공개됐어요' : '의견을 보냈어요'}</h2><p class="mine">“${esc(d.mine)}”</p>
       ${d.revealed ? '' : '<button class="btn btn-ghost btn-block" data-act="say-edit">고치기</button>'}</div>
-      <p class="ov-sub">TV에는 이름 없이 모아서 보여요.</p>
+      <p class="ov-sub">TV에는 닉네임 없이 모아서 보여요.</p>
     </div>`;
   }
   return `<div class="ov debate">${head}
     <form id="sayForm" class="stack">
-      <label for="sayInput">한 줄 의견 <small>(이름 없이 TV에 보여요)</small></label>
+      <label for="sayInput">한 줄 의견 <small>(닉네임 없이 TV에 보여요)</small></label>
       <textarea id="sayInput" data-draft="say${d.id}" maxlength="${SAY_MAX}" rows="2" placeholder="내 생각은…" enterkeyhint="send"></textarea>
       <button class="btn btn-primary btn-block">보내기</button>
     </form>
@@ -601,7 +602,7 @@ document.addEventListener('submit', (e) => {
   }
   if (id === 'nameForm') {
     const name = cleanText($('#nameInput').value, NAME_MAX);
-    if (!name) { joinErr = '이름을 적어 주세요.'; return render(); }
+    if (!name) { joinErr = '닉네임을 적어 주세요.'; return render(); }
     joinErr = '';
     wantName = name;
     drafts.name = name;

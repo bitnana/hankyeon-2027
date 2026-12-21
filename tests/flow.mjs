@@ -59,7 +59,10 @@ try {
 
   await a.goto(`${BASE}/play.html?room=${code}`);
   await a.waitForSelector('#nameInput');
-  check('휴대폰 첫 화면: 입력 칸은 이름 하나뿐(나이·사는 곳 없음)', await a.evaluate(() => document.querySelectorAll('#app input, #app select, #app textarea').length === 1));
+  check('휴대폰 첫 화면: 입력 칸은 닉네임 하나뿐(나이·사는 곳 없음)', await a.evaluate(() => document.querySelectorAll('#app input, #app select, #app textarea').length === 1));
+  const joinText = await a.evaluate(() => document.querySelector('#app').innerText);
+  check('휴대폰 입장 칸: 이름 대신 닉네임을 물음', joinText.includes('불리고 싶은 닉네임') && joinText.includes('오늘 불릴 닉네임을 적어 주세요 (실명 아니어도 돼요)') && (await a.getAttribute('#nameInput', 'placeholder')) === '닉네임' && !joinText.replace('이름·나이·사는 곳·직업은 묻지 않아요', '').includes('이름'), joinText.replace(/\n+/g, ' / '));
+  check('TV 입장 화면: "닉네임만 적고 들어오면 돼요"', await tv.evaluate(() => { const t = document.querySelector('#lobby, .lobby-right')?.innerText || document.body.innerText; return t.includes('닉네임만 적고 들어오면 돼요') && t.includes('이름 · 나이 · 사는 곳 · 직업은 묻지 않아요'); }));
   await shot(a, '01-phone-name');
   await a.fill('#nameInput', A);
   await a.click('#nameForm button');
@@ -69,7 +72,7 @@ try {
   check('사과폰: 무한 로딩 없이 입장', true, `${((Date.now() - t0) / 1000).toFixed(1)}초`);
   check('크롬폰은 직접 연결', (await via(a)) === 'direct', await via(a));
   check('사과폰은 예비 통로', (await via(b)) === 'relay', await via(b));
-  check('TV 입장 화면에 두 이름', await until(async () => { const t = await tvText(tv, '#lobbyPeople'); return t.includes(A) && t.includes(B); }));
+  check('TV 입장 화면에 두 닉네임', await until(async () => { const t = await tvText(tv, '#lobbyPeople'); return t.includes(A) && t.includes(B); }));
   await shot(tv, '02-tv-lobby');
   await shot(b, '02-iphone-lobby');
 
@@ -86,7 +89,7 @@ try {
   await a.click('#nowForm button.btn-primary');
   check('한 명만 냈을 때: TV에 "제출 1 / 2명", 답은 안 보임', await tvHas(tv, '제출 1 / 2명') && !(await dom(tv)).includes(NOW_A));
   await b.click('[data-act="now-skip"]'); // 설명은 선택
-  check('TV: 제출 2 / 2명 · 이름 카드 두 장이 뒤집힌 상태(제출 완료)', await tvHas(tv, A, B, '제출 2 / 2명', '제출 완료') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
+  check('TV: 제출 2 / 2명 · 닉네임 카드 두 장이 뒤집힌 상태(제출 완료)', await tvHas(tv, A, B, '제출 2 / 2명', '제출 완료') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
   check('TV 어디에도 낸 답이 없음(화면 글자·페이지 전체)', !(await tvText(tv)).includes(NOW_A) && !(await dom(tv)).includes(NOW_A) && !(await dom(tv)).includes('직접 보여 드릴게요'));
   check('휴대폰은 낸 뒤 완료 화면', await panel(a, 'now-sent') && await panel(b, 'now-sent'));
   check('다른 사람 휴대폰에도 답이 안 감(화면·받은 상태 모두)', !(await dom(b)).includes(NOW_A) && !(await seen(b)).includes(NOW_A));
@@ -96,7 +99,7 @@ try {
   const idA = await G(tv, (n) => window.__talk.G.players.find((p) => p.name === n).id, A);
   const idB = await G(tv, (n) => window.__talk.G.players.find((p) => p.name === n).id, B);
   await tv.click(`.card[data-id="${idA}"]`);
-  check('이름 카드를 누르면 그 사람 답만 크게 공개', await until(async () => { const t = await reveal(tv); return t.includes(A) && t.includes(NOW_A); }) && !(await dom(tv)).includes('직접 보여 드릴게요'));
+  check('닉네임 카드를 누르면 그 사람 답만 크게 공개', await until(async () => { const t = await reveal(tv); return t.includes(A) && t.includes(NOW_A); }) && !(await dom(tv)).includes('직접 보여 드릴게요'));
   check('다른 사람 카드는 뒤집힌 채 그대로', (await cardSt(tv, idA)) === 'on' && (await cardSt(tv, idB)) === 'back');
   check('공개된 사람 휴대폰에 "지금 내 차례" 안내', await until(async () => (await a.textContent('#spot')).includes('지금 내 차례')));
   check('다른 휴대폰에는 지금 공개된 사람의 답만 보임', await until(async () => { const t = await b.textContent('#spot'); return t.includes(A) && t.includes(NOW_A); }));
@@ -130,7 +133,7 @@ try {
   await b.fill('#whyInput', TODAY_B[1]);
   await shot(b, '05-iphone-today-song');
   await b.click('#todayForm button.btn-primary');
-  check('TV: 제출 2 / 2명 · 이름 카드만 뒤집힌 채 보임', await tvHas(tv, A, B, '제출 2 / 2명') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
+  check('TV: 제출 2 / 2명 · 닉네임 카드만 뒤집힌 채 보임', await tvHas(tv, A, B, '제출 2 / 2명') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
   check('TV 어디에도 고른 날씨·노래·이유가 없음', none(await dom(tv), [TODAY_A[1], ...TODAY_B]) && none(await tvText(tv), TODAY_A));
   check('다른 사람 휴대폰에도 안 감', none(await seen(a), TODAY_B) && none(await seen(b), [TODAY_A[1], 'clearing']) && await panel(a, 'today-sent') && await panel(b, 'today-sent'));
   check('모두 공개하기 전에는 "전체 보기" 단추가 없음', !(await tv.$('#ctx [data-act="all-on"]')));
@@ -151,7 +154,7 @@ try {
   check('새로고침 뒤에도 휴대폰에 차례 안내가 감', await until(async () => (await b.textContent('#spot')).includes('지금 내 차례')) && await until(async () => (await a.textContent('#spot')).includes(TODAY_B[0])));
   await shot(tv, '07d-tv-today-reveal-2');
   await ctx(tv, 'spot-off');
-  check('"공개 닫기" → 이름 카드 화면(둘 다 공개됨 표시, 답은 가려짐)', await until(async () => (await cardSt(tv, idA)) === 'opened' && (await cardSt(tv, idB)) === 'opened') && none(await dom(tv), [TODAY_A[1], ...TODAY_B]));
+  check('"공개 닫기" → 닉네임 카드 화면(둘 다 공개됨 표시, 답은 가려짐)', await until(async () => (await cardSt(tv, idA)) === 'opened' && (await cardSt(tv, idB)) === 'opened') && none(await dom(tv), [TODAY_A[1], ...TODAY_B]));
   await shot(tv, '07e-tv-today-all-opened');
 
   step('③ 상황 질문');
@@ -197,7 +200,7 @@ try {
   await b.click('#qForm button');
   await tvHas(tv, '답변 2 / 2명');
   await ctx(tv, 'q-open');
-  check('답을 이름 없이 모두 보여 줌', await tvHas(tv, '사실 조금 좋다. 집에 있고 싶었음', '서운하지만 티는 안 냄', '누구 답일까요?') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
+  check('답을 닉네임 없이 모두 보여 줌', await tvHas(tv, '사실 조금 좋다. 집에 있고 싶었음', '서운하지만 티는 안 냄', '누구 답일까요?') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
   check('휴대폰: 공개 안내', await panel(a, 'q-open') && await panel(b, 'q-open'));
   await shot(tv, '14-tv-q-open-hidden');
   await tv.click(`.card.ans[data-id="${idB}"]`);
@@ -220,7 +223,7 @@ try {
   await b.click('#sayForm button');
   check('TV: 의견 수만 실시간', await tvHas(tv, '의견 2 / 2명') && !(await tvText(tv)).includes('젓가락'));
   await ctx(tv, 'db-reveal');
-  check('의견 공개 → 이름 없이 모아서 표시', await tvHas(tv, '젓가락으로 눌러 주는 건 매너', '내 연인이면 싫다') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
+  check('의견 공개 → 닉네임 없이 모아서 표시', await tvHas(tv, '젓가락으로 눌러 주는 건 매너', '내 연인이면 싫다') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
   await shot(tv, '17-tv-debate-text-result');
   await ctx(tv, 'db-close');
   check('논쟁 닫기 → 휴대폰·TV 모두 상황 질문 화면으로(공개한 주인도 그대로)', await noOver(a) && await noOver(b) && await a.isVisible('#panel[data-view="q-open"]') && await tvHas(tv, A, B, '사실 조금 좋다'));
@@ -237,7 +240,7 @@ try {
   await a.click('.next-choice.yes');
   await b.click('.next-choice.no');
   await tv.click('[data-act="next-view"]');
-  check('결과 보기: 참여 1 · 불참 1 (이름과 함께, 실시간)', await until(() => tv.evaluate(([x, y]) => document.querySelector('.nx-col.yes').innerText.includes(x) && document.querySelector('.nx-col.no').innerText.includes(y), [A, B])));
+  check('결과 보기: 참여 1 · 불참 1 (닉네임과 함께, 실시간)', await until(() => tv.evaluate(([x, y]) => document.querySelector('.nx-col.yes').innerText.includes(x) && document.querySelector('.nx-col.no').innerText.includes(y), [A, B])));
   await b.click('.next-choice.yes'); // 다시 고르기
   check('다시 고르면 결과가 바로 바뀜(참여 2 · 불참 0)', await until(() => tv.evaluate(([x, y]) => { const t = document.querySelector('.nx-col.yes').innerText; return t.includes(x) && t.includes(y) && document.querySelector('.nx-col.no .nx-n b').textContent === '0'; }, [A, B])));
   await shot(tv, '20-tv-next-result');
@@ -324,7 +327,7 @@ try {
   await shot(tv, '25-tv-reset-confirm');
   await tv.click('#cfYes');
   check('참가자·내용이 비워지고 방 코드는 그대로', await until(() => G(tv, (c) => { const g = window.__talk.G; return g.code === c && !g.players.length && !Object.keys(g.now.cards).length && !g.q.cur; }, code)));
-  check('휴대폰은 이름 적는 첫 화면으로(이름은 미리 채워짐)', await until(async () => (await a.isVisible('#nameInput')) && (await b.isVisible('#nameInput')), 30000) && (await a.inputValue('#nameInput')) === A);
+  check('휴대폰은 닉네임 적는 첫 화면으로(닉네임은 미리 채워짐)', await until(async () => (await a.isVisible('#nameInput')) && (await b.isVisible('#nameInput')), 30000) && (await a.inputValue('#nameInput')) === A);
   await a.click('#nameForm button');
   check('리셋 뒤 다시 입장', await until(async () => (await tvText(tv, '#lobbyPeople')).includes(A), 30000));
   check('질문·논쟁 목록은 리셋해도 남음', await G(tv, () => window.__talk.qs().length === 8));

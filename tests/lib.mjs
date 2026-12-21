@@ -122,7 +122,7 @@ export async function openHost(tv, BASE, fresh = true) {
   return tv.evaluate(() => window.__talk.G.code);
 }
 
-/** 휴대폰을 방에 넣는다(QR 주소 → 이름만 적고 입장). */
+/** 휴대폰을 방에 넣는다(QR 주소 → 닉네임만 적고 입장). */
 export async function join(page, BASE, code, name) {
   await page.goto(`${BASE}/play.html?room=${code}`);
   await page.waitForSelector('#nameInput', { timeout: 30000 });
