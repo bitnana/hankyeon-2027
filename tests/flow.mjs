@@ -3,7 +3,7 @@
 //   WebKit 설치: npx playwright-core install webkit
 // 관리자 비밀번호 → 닉네임 입장 → ① 2026 돌아보기(10문항 적기 → 공개 대상 체크/건너뛰기 → 닉네임 없이 공개 → 카드를 눌러 주인 공개 → 늦게 적은 답) → TV 새로고침
 // → ② 2027 계획 → ③ 사주(양력·음력·윤달·시간 모름 → 한글 사주·오행·동물/꽃/계절 카드 → TV 도감 익명 공개 → 주인 공개)
-// → 단계 순서 바꾸기(예전에 저장된 순서는 새 기본값으로) → 문항 추가·수정·삭제 → next? 2차 투표 → 설문 QR(해독) → 전체 리셋
+// → 단계 순서 바꾸기(예전에 저장된 순서는 새 기본값으로) → 문항 추가·수정·삭제 → 설문 QR(해독) → 전체 리셋
 // 화면마다 한자가 없는지, 생년월일이 휴대폰 밖으로 나가지 않는지도 본다.
 // 캡처는 tests/out/local/ 또는 tests/out/live/ 에 남는다(SHOTS=0 이면 찍지 않음).
 import { webkit, devices } from 'playwright-core';
@@ -21,8 +21,6 @@ const B = '달빛';
 
 const via = (page) => page.evaluate(() => window.__play.via);
 const panel = (page, view) => page.waitForSelector(`#panel[data-view="${view}"]`, { timeout: 20000 }).then(() => true, () => false);
-const over = (page, view) => page.waitForSelector(`#over[data-view="${view}"]:not([hidden])`, { timeout: 20000 }).then(() => true, () => false);
-const noOver = (page) => until(() => page.evaluate(() => document.querySelector('#over').hidden));
 const tvText = (tv, sel = '#dynView') => tv.evaluate((s) => document.querySelector(s).innerText, sel);
 const tvHas = (tv, ...words) => until(async () => { const t = await tvText(tv); return words.every((w) => t.includes(w)); });
 const text = (page, sel = '#panel') => page.evaluate((s) => document.querySelector(s).innerText, sel);
@@ -32,7 +30,7 @@ const dom = (page) => page.evaluate(() => document.documentElement.outerHTML);
 const steps = (tv) => tv.evaluate(() => [...document.querySelectorAll('#steps button')].map((b) => b.textContent.trim()).join(' | '));
 const snap = (tv) => G(tv, () => {
   const g = window.__plan.G;
-  return JSON.stringify({ code: g.code, stage: g.stage, players: g.players.map((p) => [p.id, p.key, p.name]), saju: g.saju, y26: g.y26, y27: g.y27, next: g.next });
+  return JSON.stringify({ code: g.code, stage: g.stage, players: g.players.map((p) => [p.id, p.key, p.name]), saju: g.saju, y26: g.y26, y27: g.y27 });
 });
 const noHanja = async (name, ...pages) => {
   const found = (await Promise.all(pages.map(hanja))).join('');
@@ -64,7 +62,7 @@ try {
   await tv.waitForFunction(() => window.__plan && window.__plan.netOk && /^\d{4}$/.test(document.querySelector('#code').textContent), null, { timeout: 40000 });
   const code = await G(tv, () => window.__plan.G.code);
   check('비밀번호 1234로 TV 화면이 열리고 방 코드·QR이 보임', /^\d{4}$/.test(code) && await tv.isVisible('#qr svg'), code);
-  check('TV 위쪽에 next? · 📝 설문 단추, 설문이 맨 오른쪽 위', (await tv.textContent('#nextBtn')).trim() === 'next?' && (await tv.textContent('#surveyBtn')).trim() === '📝 설문'
+  check('TV 위쪽에 next? 단추가 없고, 📝 설문 단추가 맨 오른쪽 위', !(await tv.$('#nextBtn')) && !(await tv.$('#next2')) && !(await tvText(tv, '#topbar')).includes('next') && (await tv.textContent('#surveyBtn')).trim() === '📝 설문'
     && await tv.evaluate(() => { const r = document.querySelector('#surveyBtn').getBoundingClientRect(); return r.right > innerWidth * 0.95 && r.top < innerHeight * 0.1; }));
   check('기본 단계 순서: 입장 → ① 돌아보기 → ② 계획 → ③ 사주', (await steps(tv)) === '입장 | ① 돌아보기 | ② 계획 | ③ 사주', await steps(tv));
   await shot(tv, '00-tv-top-tabs', { clip: { x: 0, y: 0, width: 1920, height: 96 } });
@@ -302,22 +300,10 @@ try {
   await tv.click('[data-act="ed-close"]');
   check('고친 문항이 휴대폰에 바로 보이고, 적던 답은 그대로', await has(a, '올해 꼭 다시 만나고 싶은 사람') && !(await text(a)).includes('올해 연말에 듣고 싶은 말') && (await a.inputValue('#qa-0')) === '동네 한 바퀴 달리기');
 
-  step('next? 2차 참여 투표');
-  await tv.click('#nextBtn');
-  check('2차 안내 창이 열림', await tv.isVisible('#next2') && (await tvText(tv, '#nxBody')).includes('투표 시작'));
-  await tv.click('[data-act="next-vote"]');
-  check('투표를 열면 두 휴대폰에 참여 화면', await over(a, 'next') && await over(b, 'next'));
-  await shot(a, '18-phone-next');
-  await a.click('.next-choice.yes');
-  await b.click('.next-choice.no');
-  await tv.click('[data-act="next-view"]');
-  check('결과: 참여 1명 · 불참 1명', await until(() => G(tv, ([x, y]) => { const t = window.__plan.nextTally(); return t.yes.length === 1 && t.yes[0].name === x && t.no.length === 1 && t.no[0].name === y; }, [A, B])));
-  await shot(tv, '18-tv-next-result');
-  await tv.click('[data-act="next-vote"]');
-  check('마감하면 휴대폰은 하던 화면으로(적던 답 그대로)', await noOver(a) && await noOver(b) && (await a.inputValue('#qa-0')) === '동네 한 바퀴 달리기');
-  await tv.keyboard.press('Escape');
-  check('Esc로 2차 창 닫힘', !(await tv.isVisible('#next2')));
-  await noHanja('계획·편집·2차 안내(TV·휴대폰)', tv, a, b);
+  check('2차 안내·투표 화면은 TV·휴대폰 어디에도 없음', !(await tv.$('#next2')) && !(await a.$('#over')) && !(await b.$('#over')) && !(await a.$('.next-choice'))
+    && await G(tv, () => !('next' in window.__plan.G) && !('nextTally' in window.__plan))
+    && ![await tvText(tv, 'body'), await text(a, 'body'), await text(b, 'body')].some((t) => /next\?|2차/.test(t)));
+  await noHanja('계획·편집(TV·휴대폰)', tv, a, b);
 
   step('📝 설문 QR');
   await tv.click('#surveyBtn');

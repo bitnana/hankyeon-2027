@@ -2,7 +2,7 @@
 // QR로 들어와 닉네임만 적는다(이름·나이·사는 곳은 묻지 않는다). TV(호스트)가 보내 주는 상태(state)에 맞춰 화면을 그린다.
 // 사주는 이 휴대폰 안에서만 계산한다(js/saju.js). TV로 보내는 것은 닉네임, 문항의 답, 결과 카드(일주 번호·계절)뿐이고
 // 생년월일·태어난 시간은 어디로도 보내지 않는다.
-import { $, $$, esc, cleanText, peerId, newPeer, keepAwake, PARTS, NEXT_INFO, NAME_MAX, ANSWER_MAX } from './common.js';
+import { $, $$, esc, cleanText, peerId, newPeer, keepAwake, PARTS, NAME_MAX, ANSWER_MAX } from './common.js';
 import { relayDial, relayOk } from './relay.js';
 import { browserSaju, pillarName, pillarIndex, STEMS, BRANCHES, ELEMENTS, STEM_ELEMENT, BRANCH_ELEMENT, YEAR_MIN, YEAR_MAX } from './saju.js';
 import { animalSvg, flowerSvg, seasonSvg, mascotSvg } from './art.js';
@@ -85,11 +85,6 @@ function send(msg) {
     try { conn.send(msg); return true; } catch { /* 아래에서 false */ }
   }
   return false;
-}
-function sendOrWarn(msg) {
-  const ok = online && send(msg);
-  if (!ok) toast('연결 중이에요. 잠시 뒤에 다시 눌러 주세요.');
-  return ok;
 }
 
 function teardown() {
@@ -611,21 +606,6 @@ function panelSaju() {
   return r && r.ok ? sajuResult(r) : sajuForm();
 }
 
-// ───────────────────────── 위로 뜨는 화면: 2차 참여 투표 ─────────────────────────
-/** 2차 참여 투표: 진행자가 TV에서 투표를 열어 둔 동안 뜬다. 고른 뒤에도 다시 고를 수 있다. */
-function overNext() {
-  const my = S.next.my;
-  const b = (k) => `<button class="next-choice ${k} ${my === k ? 'picked' : my ? 'dim' : ''}" data-act="next-vote" data-v="${k}">${esc(NEXT_INFO[k])}${my === k ? '<em>내가 고른 답</em>' : ''}</button>`;
-  return `<div class="ov next2">
-    <div class="big-emoji">🍻</div>
-    <h1 class="ov-q">${esc(NEXT_INFO.ask)}</h1>
-    <p class="ov-sub">${esc(NEXT_INFO.sub)}<br><b class="next-short">💬 ${esc(NEXT_INFO.short)}</b></p>
-    <ul class="next-info">${NEXT_INFO.items.map(([k, v]) => `<li><b>${esc(k)}</b>${esc(v)}</li>`).join('')}</ul>
-    ${b('yes')}${b('no')}
-    <p class="ov-sub guide">${my ? `<b>“${esc(NEXT_INFO[my])}”</b>로 골랐어요. 마음이 바뀌면 다른 쪽을 눌러 주세요.` : '둘 중 하나를 눌러 주세요. 고른 뒤에도 바꿀 수 있어요.'}</p>
-  </div>`;
-}
-
 // ───────────────────────── 그리기 ─────────────────────────
 /** 내용이 바뀐 때만 다시 그리고, 적다 만 내용을 입력 칸에 되살린다. */
 function paint(el, html) {
@@ -657,15 +637,6 @@ function renderRoom() {
   panel.dataset.view = view === 'saju' ? (r && r.ok ? 'saju-result' : 'saju-form') : view === 'qa' ? S.qa.part : 'lobby';
   paint(panel, html);
   if (view === 'qa') applyQA();
-  // 위로 뜨는 화면(2차 참여 투표)
-  const over = $('#over');
-  const kind = S.next ? 'next' : '';
-  if (kind && over.hidden) { const a = document.activeElement; if (a && panel.contains(a)) a.blur(); } // 아래 화면의 키보드를 내린다(적던 내용은 그대로)
-  over.hidden = !kind;
-  over.dataset.view = kind;
-  document.body.classList.toggle('has-over', !!kind);
-  if (kind) paint(over, overNext());
-  else { over._html = ''; over.innerHTML = ''; }
 }
 
 let viewKey = '';
@@ -675,8 +646,6 @@ function render() {
   app.hidden = inRoom;
   document.body.dataset.view = inRoom ? 'room' : 'join';
   if (inRoom) { viewKey = 'room'; app._html = ''; return renderRoom(); }
-  $('#over').hidden = true;
-  document.body.classList.remove('has-over');
   let key;
   let html;
   if (stopped) [key, html] = ['stopped', viewStopped()];
@@ -757,7 +726,6 @@ document.addEventListener('click', (e) => {
     case 'sj-redo': drafts['sj.done'] = false; sjErr = ''; saveDrafts(); render(); $('#panel').scrollTop = 0; break;
     case 'sj-show': showSaju = true; sjErr = ''; render(); $('#panel').scrollTop = 0; break;
     case 'sj-back': showSaju = false; render(); $('#panel').scrollTop = 0; break;
-    case 'next-vote': sendOrWarn({ t: 'next', v: b.dataset.v }); break;
     default: break;
   }
 });

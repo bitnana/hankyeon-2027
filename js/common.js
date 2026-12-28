@@ -47,18 +47,6 @@ export const STEP_NO = ['①', '②', '③'];
 /** 저장된 순서가 세 단계를 한 번씩 담고 있는지 */
 export const validOrder = (a) => Array.isArray(a) && a.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => a.includes(k));
 
-// 2차 안내: TV의 "next?" 창과 참가자 휴대폰의 2차 참여 화면이 같이 쓴다
-export const NEXT_INFO = {
-  title: '🍻 2차 안내',
-  sub: '원하는 분만 참여해요!',
-  note: '2차는 순서 없이, 도란도란 이야기 나누는 시간이에요.',
-  short: '순서 없이 도란도란 이야기', // 휴대폰 화면의 한 줄 요약
-  items: [['장소', '지금 이 공간, 한켠에서 그대로'], ['시간', '2시간'], ['공간 이용료', '1인 5,000원'], ['배달 음식', '먹고 싶은 걸 시켜서 n분의 1'], ['음료·술', '각자 준비']],
-  ask: '2차 참여하시겠어요?',
-  yes: '참여할게요 🙋',
-  no: '오늘은 여기까지 👋',
-};
-
 export const NAME_MAX = 8; // 닉네임(저장 필드명은 name)
 export const ANSWER_MAX = 60; // 문항 하나의 답
 export const Q_MAX = 60; // 문항 문장

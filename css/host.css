@@ -23,11 +23,6 @@ body.locked > :not(#gate) { visibility: hidden; }
 .room-chip { flex: none; font-size: 0.9rem; color: var(--cream-3); white-space: nowrap; display: flex; align-items: baseline; gap: 0.4rem; }
 .room-chip b { font-family: var(--font-title); font-weight: 400; font-size: 1.7rem; letter-spacing: 0.1em; color: var(--gold); }
 .room-chip span { font-size: 0.95rem; color: var(--cream); background: rgba(248, 242, 228, 0.12); border-radius: 999px; padding: 0.15em 0.7em; }
-/* 2차 안내 단추: 설문 단추 바로 왼쪽 */
-.next-btn { flex: none; height: 2.6rem; padding: 0 1.15rem; border: 0; border-radius: 999px; background: var(--gold); color: var(--ink-deep); font-family: var(--font-title); font-size: 1.3rem; line-height: 1; white-space: nowrap; transition: filter 0.15s ease; }
-.next-btn:hover { filter: brightness(1.07); }
-.next-btn small { font-family: var(--font-body); font-weight: 700; font-size: 0.72em; margin-left: 0.4em; }
-.next-btn.live { background: var(--teal); color: #fff; }
 .survey-btn { flex: none; height: 2.5rem; padding: 0 1rem; border: 0; border-radius: 999px; background: rgba(248, 242, 228, 0.16); color: var(--cream); font-weight: 700; font-size: 1.02rem; line-height: 1; white-space: nowrap; transition: background 0.15s ease; }
 .survey-btn:hover { background: rgba(248, 242, 228, 0.28); }
 #topbar button:focus-visible { outline: 0.15rem solid var(--cream); outline-offset: 0.12rem; }
@@ -222,7 +217,7 @@ body.locked > :not(#gate) { visibility: hidden; }
 
 /* ── 뜨는 것들 ── */
 #netBadge { position: fixed; left: 1rem; bottom: 4.8rem; background: var(--red-dark); color: #fff; font-size: 0.9rem; padding: 0.4rem 0.9rem; border-radius: 999px; z-index: 30; }
-#blocker, #confirm, #editor, #gate, #surveyQr, #next2 { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(17, 24, 48, 0.62); }
+#blocker, #confirm, #editor, #gate, #surveyQr { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(17, 24, 48, 0.62); }
 #gate { background: var(--cream); z-index: 60; }
 .blocker-box, .cf-box, .gate-box { background: var(--paper); border-radius: 1.6rem; padding: 2rem 2.4rem; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 0.8rem; max-width: 36rem; box-shadow: 0 1rem 3rem rgba(17, 24, 48, 0.3); }
 .blocker-box h2, .cf-box h2, .gate-box h2 { font-size: 2rem; }
@@ -249,37 +244,6 @@ body.locked > :not(#gate) { visibility: hidden; }
 .sq-img { display: block; width: 26rem; height: 26rem; margin-top: 0.3rem; border-radius: 0.8rem; background: #fff; image-rendering: pixelated; }
 .sq-url { font-size: 1.05rem; color: var(--ink-soft); letter-spacing: 0.02em; user-select: all; }
 .sq-close { position: absolute; right: 0.9rem; top: 0.9rem; }
-
-/* ── 2차 안내 창("next?" 단추). 설문 창과 같은 닫는 방식 ── */
-#next2 { z-index: 56; }
-.nx-box { position: relative; width: min(62rem, 94vw); max-height: 94vh; overflow: auto; background: var(--cream); border-radius: 1.6rem; border-top: 0.6rem solid var(--gold); padding: 1.3rem 3.2rem 1.6rem; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35); animation: pop-in 0.2s ease; }
-.nx-body { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; text-align: center; }
-.nx-body h2 { font-size: 3.1rem; line-height: 1.2; color: var(--ink); }
-.nx-sub { font-family: var(--font-title); font-size: 2.2rem; line-height: 1.3; color: var(--teal-dark); }
-.nx-note { font-size: 1.7rem; font-weight: 700; line-height: 1.4; color: var(--ink-2); }
-.nx-list { margin: 0.4rem 0 0; padding: 1rem 1.8rem; align-self: stretch; background: var(--paper); border-radius: 1.2rem; display: grid; gap: 0.5rem; text-align: left; }
-.nx-list li { display: grid; grid-template-columns: 9.5rem 1fr; align-items: baseline; gap: 1rem; font-size: 2rem; line-height: 1.3; color: var(--ink); }
-.nx-list b { font-family: var(--font-title); font-weight: 400; color: var(--teal-dark); }
-.nx-status { margin-top: 0.3rem; font-size: 1.35rem; line-height: 1.4; color: var(--ink-soft); }
-.nx-status b { color: var(--ink); }
-.nx-status.live { color: var(--teal-dark); font-weight: 700; }
-.nx-actions { display: flex; justify-content: center; gap: 1rem; }
-.nx-actions .btn { font-size: 1.5rem; padding: 0.6em 1.5em; min-width: 15rem; }
-.nx-stop { background: var(--ink-deep); color: #fff; }
-.nx-view { background: var(--teal); color: #fff; box-shadow: 0 0.18em 0 var(--teal-dark); }
-.nx-result { align-self: stretch; display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; margin-top: 0.4rem; }
-.nx-col { background: var(--paper); border-radius: 1.2rem; padding: 1.1rem 1rem 1.2rem; display: flex; flex-direction: column; align-items: center; gap: 0.5rem; min-height: 19rem; }
-.nx-col.yes { border-top: 0.5rem solid var(--teal); }
-.nx-col.no { border-top: 0.5rem solid var(--ink-2); }
-.nx-col.wait { border-top: 0.5rem solid var(--cream-3); }
-.nx-label { font-family: var(--font-title); font-size: 1.9rem; color: var(--ink); }
-.nx-n { font-family: var(--font-title); font-size: 1.8rem; line-height: 1; color: var(--ink-2); }
-.nx-n b { font-weight: 400; font-size: 3.2em; color: var(--ink); margin-right: 0.08em; }
-.nx-col.yes .nx-n b { color: var(--teal); }
-.nx-col .chips { gap: 0.4rem; }
-.nx-col .chip { font-size: 1.4rem; color: var(--ink); }
-.nx-col.wait .chip { font-size: 1.15rem; color: var(--ink-soft); }
-.nx-none { font-size: 1.2rem; color: var(--ink-soft); }
 
 /* ── 문항·순서 편집 창 ── */
 .ed-box { width: 60rem; max-height: 41rem; background: var(--cream); border-radius: 1.6rem; display: flex; flex-direction: column; overflow: hidden; box-shadow: 0 1.2rem 3rem rgba(0, 0, 0, 0.35); animation: pop-in 0.2s ease; }

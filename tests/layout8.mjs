@@ -167,22 +167,6 @@ try {
   await tv.click('[data-act="ed-open"]');
   await tv.click('[data-act="ed-default"]');
   await tv.click('[data-act="ed-close"]');
-
-  step('next? 2차 안내');
-  await tv.click('#nextBtn');
-  await tv.click('[data-act="next-vote"]');
-  await Promise.all(phones.map((p, i) => p.waitForSelector('.next-choice').then(() => (i < 6 ? p.click(`.next-choice.${i % 3 ? 'yes' : 'no'}`) : null))));
-  await tv.click('[data-act="next-view"]');
-  check('투표 6명 도착', await until(() => G(tv, () => { const t = window.__plan.nextTally(); return t.yes.length + t.no.length === 6; })));
-  for (const [w, h] of [[1920, 1080], [1366, 768]]) {
-    await tv.setViewportSize({ width: w, height: h });
-    await sleep(300);
-    check(`2차 결과 창 · ${w}×${h} 화면 안`, await tv.evaluate(() => { const r = document.querySelector('.nx-box').getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight + 1 && document.querySelector('.nx-box').scrollHeight <= document.querySelector('.nx-box').clientHeight + 2; }));
-    await shot(tv, `10-next-result-${w}`);
-  }
-  const bad = await phoneFits(small);
-  check('좁은 휴대폰 · 2차 투표 화면 넘침 없음', bad.length === 0 && await small.evaluate(() => document.documentElement.scrollWidth <= innerWidth), bad.join(' | '));
-  await shot(small, 'phone360-06-next');
 } catch (e) {
   await T.finish(e);
 }
