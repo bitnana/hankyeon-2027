@@ -34,7 +34,7 @@ function freshState(code) {
     stage: 'lobby', // lobby | saju | y26 | y27
     players: [], // { id, key, name, connected, lastSeen }
     // 사주 카드: cards = { 참가자 id: { p: 일주 번호(0~59), s: 계절(0~3) } }. open = 도감을 펼친 상태, order = 섞은 순서, shown = 주인을 공개한 카드
-    saju: { cards: {}, open: false, order: [], shown: [] },
+    saju: { cards: {}, open: false, order: [], shown: [], seen: false },
     // 문항 단계: answers = { 문항 id: { 참가자 id: 답 } }, done = '다 적었어요'를 누른 사람,
     // open = { 문항 id: { order: 섞은 순서, shown: 주인을 공개한 답 } } (한 번 TV에 띄운 문항은 답을 고칠 수 없다), cur = 지금 TV에 띄운 문항 id
     y26: freshPart(),
@@ -89,8 +89,11 @@ const validQs = (a) => Array.isArray(a) && a.every((q) => q && typeof q.id === '
 /** 그 단계의 문항 목록: { id, text, show(TV 공개 대상) } */
 const qsOf = (part) => (validQs(custom[part]) ? custom[part] : defQs(part));
 const ownQs = (part) => { if (!validQs(custom[part])) custom[part] = defQs(part); return custom[part]; };
-/** 입장 다음에 진행할 순서 */
-const order = () => (validOrder(custom.order) ? custom.order : validOrder(DEF.order) ? DEF.order : DEFAULT_ORDER);
+/** 처음(기본) 순서 */
+const defOrder = () => (validOrder(DEF.order) ? DEF.order : DEFAULT_ORDER);
+/** 입장 다음에 진행할 순서. 관리자가 바꿔 저장한 순서는 그때의 기본 순서(orderFrom)가 지금과 같을 때만 쓴다:
+ *  기본 순서가 바뀐 뒤에는 예전에 저장된 순서를 버리고 새 기본값으로 돌아간다. */
+const order = () => (validOrder(custom.order) && custom.orderFrom === defOrder().join(',') ? custom.order : defOrder());
 const newId = (pre) => pre + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 /** 단계 이름 앞에 붙는 번호(지금 순서 기준) */
 const stepNo = (k) => STEP_NO[order().indexOf(k)] || '';
@@ -101,6 +104,7 @@ const nextStage = () => order()[order().indexOf(G.stage) + 1] || '';
 function setStage(st) {
   if (!STAGES[st]) return;
   G.stage = st;
+  if (st === 'saju') G.saju.seen = true; // 사주 단계를 한 번이라도 열었는지(그 뒤로는 휴대폰에서 언제든 카드를 만들 수 있다)
   sync();
 }
 
@@ -513,6 +517,7 @@ function stateFor(p) {
       done: d.done.includes(p.id),
       locked: list.filter((q) => d.open[q.id]).map((q) => q.id), // 이미 TV에 띄운 문항(답을 고칠 수 없다)
       tv: list.some((q) => q.id === d.cur) ? d.cur : null, // 지금 TV에 띄운 문항
+      sj: !!sj.seen, // 사주 단계를 이미 지났는지(휴대폰에 '내 사주 카드' 단추를 보여 줄지)
     };
   }
   // 2차 참여 투표가 열려 있는 동안에만 보낸다(휴대폰은 이 값이 있으면 2차 참여 화면을 띄운다).
@@ -934,12 +939,13 @@ function act(b) {
       const list = [...order()];
       const i = list.indexOf(sid);
       const j = i + Number(b.dataset.d);
-      if (i >= 0 && j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; custom.order = list; saveCustom(); renderEditor(); render(); }
+      if (i >= 0 && j >= 0 && j < list.length) { [list[i], list[j]] = [list[j], list[i]]; custom.order = list; custom.orderFrom = defOrder().join(','); saveCustom(); renderEditor(); render(); }
       break;
     }
     case 'ed-default':
       if (confirm(ed.tab === 'order' ? '단계 순서를 처음 상태로 되돌릴까요?' : `${TAB_NAME[ed.tab]} 문항을 처음 상태로 되돌릴까요? 고친 내용은 사라져요.`)) {
         delete custom[ed.tab];
+        if (ed.tab === 'order') delete custom.orderFrom;
         ed.form = blankForm();
         saveCustom();
         renderEditor();

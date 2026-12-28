@@ -42,7 +42,7 @@ export const STAGES = {
 };
 /** 문항을 적는 단계 */
 export const PARTS = ['y26', 'y27'];
-export const DEFAULT_ORDER = ['saju', 'y26', 'y27'];
+export const DEFAULT_ORDER = ['y26', 'y27', 'saju'];
 export const STEP_NO = ['①', '②', '③'];
 /** 저장된 순서가 세 단계를 한 번씩 담고 있는지 */
 export const validOrder = (a) => Array.isArray(a) && a.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => a.includes(k));

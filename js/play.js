@@ -460,7 +460,7 @@ function panelQA() {
     <ol class="qa-list">${items}</ol>
     <button id="qaDoneBtn" class="btn btn-primary btn-block" data-act="qa-done">다 적었어요 ✓</button>
     <p class="fine">적는 대로 저절로 저장돼요. TV에는 몇 문항만 골라 <b>닉네임 없이</b> 함께 봐요.</p>
-    <button class="btn btn-ghost btn-block" data-act="sj-show">🔮 내 사주 · 동물 카드 ${drafts['sj.done'] ? '다시 보기' : '만들기'}</button>
+    ${drafts['sj.done'] || qa.sj ? `<button class="btn btn-ghost btn-block" data-act="sj-show">🔮 내 사주 · 동물 카드 ${drafts['sj.done'] ? '다시 보기' : '만들기'}</button>` : ''}
   </div>`;
 }
 /** 문항 화면에서 TV 상태에 따라 바뀌는 것들을 맞춘다(입력 칸은 건드리지 않는다). */

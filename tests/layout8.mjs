@@ -98,8 +98,8 @@ try {
   await both('00-lobby');
   await phoneOk('00-lobby');
 
-  step('① 사주 · 동물 도감');
-  await tv.click('#ctx [data-act="stage"]');
+  step('사주 · 동물 도감');
+  await tv.click('#steps [data-v="saju"]');
   await small.waitForSelector('#sajuForm');
   await small.click('[data-act="sj-know"][data-v="yes"]');
   await phoneOk('01-saju-form');
