@@ -6,7 +6,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 export const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
-const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png' };
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css; charset=utf-8', '.png': 'image/png', '.md': 'text/plain; charset=utf-8' };
 
 export const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 
@@ -70,10 +70,10 @@ export async function setup({ port, shots, base }) {
   }
 
   // 등장 효과가 끝난 뒤 찍는다. SHOTS=0 이면 찍지 않는다.
-  const shot = async (page, name) => {
+  const shot = async (page, name, opts = {}) => {
     if (process.env.SHOTS === '0') return;
     await sleep(700);
-    await page.screenshot({ path: path.join(OUT, name + '.png') });
+    await page.screenshot({ path: path.join(OUT, name + '.png'), ...opts });
   };
 
   async function newPhone(label, size = { width: 390, height: 844 }) {
@@ -86,7 +86,7 @@ export async function setup({ port, shots, base }) {
   /** TV 창. locked: true 면 관리자 비밀번호를 통과하지 않은 새 브라우저처럼 연다. */
   async function newHost({ locked = false, size = { width: 1920, height: 1080 } } = {}) {
     const ctx = await browser.newContext({ viewport: size, locale: 'ko-KR' });
-    if (!locked) await ctx.addInitScript((pw) => { try { sessionStorage.setItem('talk-admin-v1', pw); } catch { /* 무시 */ } }, ADMIN_PASSWORD);
+    if (!locked) await ctx.addInitScript((pw) => { try { sessionStorage.setItem('plan27-admin-v1', pw); } catch { /* 무시 */ } }, ADMIN_PASSWORD);
     const page = await ctx.newPage();
     watch(page, 'TV');
     return { ctx, page };
@@ -118,8 +118,8 @@ export const G = (tv, fn, arg) => tv.evaluate(fn, arg);
 /** TV를 열고 방 코드를 돌려준다. */
 export async function openHost(tv, BASE, fresh = true) {
   await tv.goto(`${BASE}/host.html${fresh ? '?new=1' : ''}`);
-  await tv.waitForFunction(() => window.__talk && window.__talk.netOk && /^\d{4}$/.test(document.querySelector('#code').textContent), null, { timeout: 40000 });
-  return tv.evaluate(() => window.__talk.G.code);
+  await tv.waitForFunction(() => window.__plan && window.__plan.netOk && /^\d{4}$/.test(document.querySelector('#code').textContent), null, { timeout: 40000 });
+  return tv.evaluate(() => window.__plan.G.code);
 }
 
 /** 휴대폰을 방에 넣는다(QR 주소 → 닉네임만 적고 입장). */
@@ -129,6 +129,27 @@ export async function join(page, BASE, code, name) {
   await page.fill('#nameInput', name);
   await page.click('#nameForm button');
   await page.waitForSelector('#room:not([hidden])', { timeout: 60000 });
+}
+
+/** 화면에 한자가 있으면 그 글자들을 돌려준다(보이지 않는 속성·숨은 요소까지 본다). 없으면 ''. */
+export const hanja = (page) => page.evaluate(() => [...new Set(document.documentElement.outerHTML.match(/[\u2E80-\u2FDF\u3005-\u3007\u3400-\u4DBF\u4E00-\u9FFF\uF900-\uFAFF]/g) || [])].join(''));
+
+/** 휴대폰에서 사주 입력 칸을 채우고 결과를 본다. b = { cal: 'solar'|'lunar', y, m, d, leap, h, mi } (h 가 없으면 '모름') */
+export async function fillSaju(page, b) {
+  await page.waitForSelector('#sajuForm', { timeout: 20000 });
+  await page.click(`[data-act="sj-cal"][data-v="${b.cal === 'lunar' ? 'lunar' : 'solar'}"]`);
+  await page.selectOption('select[data-draft="sj.y"]', String(b.y));
+  await page.selectOption('select[data-draft="sj.m"]', String(b.m));
+  if (b.leap) await page.click('[data-act="sj-leap"]');
+  await page.selectOption('select[data-draft="sj.d"]', String(b.d));
+  if (b.h == null) await page.click('[data-act="sj-know"][data-v="no"]');
+  else {
+    await page.click('[data-act="sj-know"][data-v="yes"]');
+    await page.selectOption('select[data-draft="sj.h"]', String(b.h));
+    await page.selectOption('select[data-draft="sj.mi"]', String(b.mi ?? 0));
+  }
+  await page.click('#sajuForm button.btn-primary');
+  await page.waitForSelector('.stage.saju-res', { timeout: 20000 });
 }
 
 /** 조건이 될 때까지 기다린다(안 되면 false). */

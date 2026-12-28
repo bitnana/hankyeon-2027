@@ -1,13 +1,17 @@
-// 한켠 토크 · 참가자(휴대폰) 화면
-// QR로 들어와 닉네임만 적는다(이름·나이·사는 곳·직업은 묻지 않는다). 저장·전송 필드명은 예전 그대로 name 이다. TV(호스트)가 보내 주는 상태(state)에 맞춰 화면을 그린다.
-// 즉석 논쟁·2차 참여 투표는 하던 화면 "위로" 뜬다: 아래 화면은 건드리지 않아서, 닫히면 적던 내용 그대로 돌아온다.
-import { $, $$, esc, cleanText, peerId, newPeer, keepAwake, STAGES, WEATHER, weatherOf, NEXT_INFO, NAME_MAX, LINE_MAX, SONG_MAX, ANSWER_MAX, SAY_MAX } from './common.js';
+// 한켠 2027 나 설계 · 참가자(휴대폰) 화면
+// QR로 들어와 닉네임만 적는다(이름·나이·사는 곳은 묻지 않는다). TV(호스트)가 보내 주는 상태(state)에 맞춰 화면을 그린다.
+// 사주는 이 휴대폰 안에서만 계산한다(js/saju.js). TV로 보내는 것은 닉네임, 문항의 답, 결과 카드(일주 번호·계절)뿐이고
+// 생년월일·태어난 시간은 어디로도 보내지 않는다.
+import { $, $$, esc, cleanText, peerId, newPeer, keepAwake, PARTS, NEXT_INFO, NAME_MAX, ANSWER_MAX } from './common.js';
 import { relayDial, relayOk } from './relay.js';
+import { browserSaju, pillarName, pillarIndex, STEMS, BRANCHES, ELEMENTS, STEM_ELEMENT, BRANCH_ELEMENT, YEAR_MIN, YEAR_MAX } from './saju.js';
+import { animalSvg, flowerSvg, seasonSvg, mascotSvg } from './art.js';
+import { animalName, COLOR_NAMES, ANIMAL_NAMES, DAY_TEXT, FLOWER_NAMES, FLOWER_TEXT, SEASON_NAMES, SEASON_TEXT, WISH_2027 } from './saju-text.js';
 
-const ME_KEY = 'talk-me-v1';
-const NAME_KEY = 'talk-name-v1'; // 지난번에 쓴 닉네임(다시 들어올 때 미리 채워 준다)
-const DRAFT_KEY = 'talk-draft-v1'; // 적다 만 내용(새로고침해도 남게)
-const NOTE_KEY = 'talk-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
+const ME_KEY = 'plan27-me-v1';
+const NAME_KEY = 'plan27-name-v1'; // 지난번에 쓴 닉네임(다시 들어올 때 미리 채워 준다)
+const DRAFT_KEY = 'plan27-draft-v1'; // 적다 만 내용(새로고침해도 남게). 이 탭 안에만 있고 탭을 닫으면 사라진다
+const NOTE_KEY = 'plan27-note-v1'; // 관리자가 리셋해서 첫 화면으로 돌아왔다는 안내(한 번만 보여 준다)
 const params = new URLSearchParams(location.search);
 // 방 코드: QR로 들어오면 주소에 들어 있고, 주소로 직접 들어오면 첫 화면에서 입력한다.
 const room = (params.get('room') || '').replace(/\D/g, '').slice(0, 4);
@@ -45,8 +49,9 @@ try {
 } catch { /* 무시 */ }
 
 // 적다 만 내용. 화면을 다시 그려도, 다른 화면이 위로 떴다 닫혀도 여기 값으로 되살린다.
+// 열쇠: name · '<단계>:<문항 id>' · 'done:<단계>' · 'sj.*'(사주 입력: 이 휴대폰 밖으로 나가지 않는다)
 const savedDraft = resuming ? readJson(sessionStorage, DRAFT_KEY) : null;
-const drafts = Object.assign({ kind: 'weather', w: '' }, savedDraft && savedDraft.room === room ? savedDraft.d : {});
+const drafts = Object.assign({}, savedDraft && savedDraft.room === room ? savedDraft.d : {});
 const saveDrafts = () => writeJson(sessionStorage, DRAFT_KEY, { room, d: drafts });
 
 // ───────────────────────── 상태 ─────────────────────────
@@ -54,6 +59,7 @@ let mode = room.length === 4 ? 'live' : 'form'; // 'form' 방 코드 입력 | 'l
 let welcomed = false; // TV가 "처음 보는 휴대폰"이라고 답했다(닉네임을 적으면 들어갈 수 있다)
 let wantName = ''; // 닉네임을 적고 '들어가기'를 눌렀다(연결되는 대로 보낸다)
 let S = null; // TV가 보낸 최신 상태
+let stateV = -1; // 마지막으로 받은 상태 번호(TV의 ping에 실린 번호와 다르면 다시 받아 온다)
 let joinErr = '';
 let stopped = '';
 let hostMissing = false;
@@ -70,7 +76,8 @@ let relayTries = 0;
 let offSince = 0; // 연결을 시도하기 시작한 때(붙으면 0)
 let online = false;
 let lastPing = 0;
-const edit = {}; // 이미 올린 것을 고치는 중: { now, today, q, say }
+let showSaju = false; // 문항 단계에서 '내 사주 카드'를 열어 보는 중
+let sjErr = '';
 
 // ───────────────────────── 통신 ─────────────────────────
 function send(msg) {
@@ -223,20 +230,18 @@ function onData(m) {
       wantName = '';
       render();
       break;
-    case 'state': {
-      // 단계나 질문이 바뀌면 '고치는 중' 표시는 푼다
-      const qid = (x) => (x && x.q ? x.q.id : 0);
-      const did = (x) => (x && x.debate ? x.debate.id : 0);
-      if (!S || S.stage !== m.stage) { edit.now = false; edit.today = false; }
-      if (!S || qid(S) !== qid(m)) edit.q = false;
-      if (!S || did(S) !== did(m)) edit.say = false;
+    case 'state':
+      if (!S || S.stage !== m.stage) { showSaju = false; sjErr = ''; if (S) window.scrollTo(0, 0); }
       S = m;
+      stateV = m.sv ?? -1;
       render();
+      reconcile();
       break;
-    }
     case 'ping':
       lastPing = Date.now();
       send({ t: 'pong' });
+      // 예비 통로에서는 상태 메시지가 드물게 빠질 수 있다. TV가 마지막으로 보낸 번호와 다르면 다시 받아 온다.
+      if (S && m.sv != null && m.sv !== stateV) send({ t: 'state?' });
       break;
     case 'reset':
       // 관리자가 '전체 리셋'을 눌렀다(또는 리셋 전 기록으로 다시 붙으려 했다).
@@ -272,6 +277,92 @@ document.addEventListener('visibilitychange', () => {
   if (mode === 'live' && !stopped && (!online || Date.now() - lastPing > 6000)) connect();
 });
 
+// ───────────────────────── 문항의 답 보내기 ─────────────────────────
+// 적는 대로 저절로 보낸다(잠깐 멈추면 그 단계의 답 전체를 한 번에). TV에는 관리자가 그 문항을 띄울 때에만 보인다.
+let ansT = null;
+let ansTries = 0;
+let ansLast = '';
+const draftKey = (part, qid) => `${part}:${qid}`;
+const qaInput = (i) => $(`#qa-${i}`);
+
+/** 지금 이 휴대폰에 적혀 있는 답. 이미 TV에 띄워 잠긴 답은 뺀다. forSend: 뒤늦게 적는 중인 칸은 칸을 떠날 때까지 보내지 않는다 */
+function localAnswers(forSend) {
+  const qa = S.qa;
+  const a = {};
+  qa.qs.forEach((q, i) => {
+    const locked = qa.locked.includes(q.id);
+    if (locked && qa.mine[q.id] != null) return;
+    if (forSend && locked && document.activeElement === qaInput(i)) return;
+    a[q.id] = cleanText(drafts[draftKey(qa.part, q.id)] ?? '', ANSWER_MAX);
+  });
+  return a;
+}
+function sendAnswers() {
+  clearTimeout(ansT);
+  ansT = null;
+  if (!S || !S.qa || !online) return;
+  const msg = { t: 'ans', part: S.qa.part, a: localAnswers(true), done: !!drafts[`done:${S.qa.part}`] };
+  const body = JSON.stringify(msg);
+  ansTries = body === ansLast ? ansTries + 1 : 0;
+  ansLast = body;
+  send(msg);
+}
+function scheduleAnswers(ms) {
+  clearTimeout(ansT);
+  ansT = setTimeout(sendAnswers, ms);
+}
+
+/** TV가 알고 있는 내 답·카드가 이 휴대폰과 다르면 다시 보낸다(연결이 끊겼다 붙었을 때, 메시지가 빠졌을 때). */
+function reconcile() {
+  if (!S || !online) return;
+  if (S.qa && !ansT) {
+    const a = localAnswers(true);
+    const differs = Object.keys(a).some((id) => a[id] !== (S.qa.mine[id] ?? '')) || !!drafts[`done:${S.qa.part}`] !== !!S.qa.done;
+    if (differs && ansTries < 3) scheduleAnswers(500);
+    else if (!differs) ansTries = 0;
+  }
+  const r = myResult();
+  if (r && r.ok && S.saju) {
+    const pi = pillarIndex(r.day);
+    const mine = S.saju.mine;
+    if (!mine || mine.p !== pi || mine.s !== r.season) sendCard(r);
+  }
+}
+
+// ───────────────────────── 사주(이 휴대폰 안에서만 계산) ─────────────────────────
+let sajuLib = null;
+const lib = () => (sajuLib = sajuLib || browserSaju());
+let resKey = '';
+let resVal = null;
+let cardTries = 0;
+
+/** 입력 칸의 값을 계산에 넘길 모양으로 */
+function sajuInput() {
+  const know = drafts['sj.know'];
+  return {
+    cal: drafts['sj.cal'] === 'lunar' ? 'lunar' : 'solar',
+    y: Number(drafts['sj.y']), m: Number(drafts['sj.m']), d: Number(drafts['sj.d']),
+    leap: drafts['sj.cal'] === 'lunar' && !!drafts['sj.leap'],
+    time: know === 'yes' && drafts['sj.h'] !== '' && drafts['sj.h'] != null ? { h: Number(drafts['sj.h']), mi: Number(drafts['sj.mi'] || 0) } : null,
+  };
+}
+/** 결과 보기를 누른 뒤의 내 사주(아직이면 null) */
+function myResult() {
+  if (!drafts['sj.done'] || !lib()) return null;
+  const input = sajuInput();
+  const key = JSON.stringify(input);
+  if (key !== resKey) {
+    resKey = key;
+    try { resVal = lib().calc(input); } catch { resVal = { ok: false, err: 'calc' }; }
+  }
+  return resVal;
+}
+function sendCard(r) {
+  if (cardTries > 5) return;
+  cardTries++;
+  if (online) send({ t: 'card', p: pillarIndex(r.day), s: r.season });
+}
+
 // ───────────────────────── 입장 전 화면 ─────────────────────────
 function toast(text) {
   const el = $('#toast');
@@ -289,8 +380,10 @@ function renderNet() {
 
 const ADMIN_LINK = '<a class="admin-link" href="host.html">🔒 관리자 모드</a>';
 const hero = (body, admin = true) => `<div class="hero">
-    <p class="hero-brand"><b>한켠</b> 토크</p>
-    <h1 class="hero-title">오늘은 <em>생각</em>으로<br>인사해요</h1>
+    <div class="hero-art">${mascotSvg()}</div>
+    <p class="hero-brand"><b>한켠</b> 신년 소셜링</p>
+    <h1 class="hero-title"><em>2027</em> 나 설계</h1>
+    <p class="hero-sub">거창한 계획 말고, 작은 것 하나씩</p>
     ${body}
   </div>${admin ? ADMIN_LINK : ''}`;
 const RESET_NOTE = '<p class="reset-note">🔄 <b>새로 시작했어요.</b> 다시 입장해 주세요.</p>';
@@ -317,7 +410,7 @@ function viewName() {
       ${joinErr ? `<p class="err">${esc(joinErr)}</p>` : ''}
       <button class="btn btn-primary btn-block">들어가기</button>
     </form>
-    <p class="fine">이름·나이·사는 곳·직업은 묻지 않아요. 닉네임만 적으면 돼요.</p>`);
+    <p class="fine">이름·나이·사는 곳은 묻지 않아요. 닉네임만 적으면 돼요.</p>`);
 }
 
 function viewConnecting() {
@@ -332,138 +425,193 @@ function viewStopped() {
 }
 
 // ───────────────────────── 입장 후: 지금 단계 화면 ─────────────────────────
-const tag = (st) => `<span class="tag">${STAGES[st].no} ${STAGES[st].name}</span>`;
-const doneBox = (title, body, act) => `<div class="done-box">
-    <div class="done-check">✓</div>
-    <h2>${title}</h2>
-    ${body}
-    ${act ? `<button class="btn btn-ghost btn-block" data-act="${act}">고치기</button>` : ''}
-  </div>`;
+const tag = () => `<span class="tag">${esc(S.label)}</span>`;
 
 function panelLobby() {
   return `<div class="stage center">
-    <div class="big-emoji">👋</div>
+    <div class="lobby-art">${mascotSvg()}</div>
     <h1>${esc(S.you.name)} 님, 어서 와요</h1>
     <p class="sub">TV 화면을 봐 주세요. 곧 시작해요.</p>
     <p class="fine">지금 ${S.n}명이 들어와 있어요</p>
   </div>`;
 }
 
-function panelNow() {
-  if (S.mine && !edit.now) {
-    return `<div class="stage">${tag('now')}${doneBox('준비 완료!', S.mine.text ? `<p class="mine">“${esc(S.mine.text)}”</p>` : '<p class="mine none">설명 없이 직접 보여 줄게요</p>', 'now-edit')}
-      <p class="fine">🙈 아직 TV에는 안 보여요. 내 차례에 진행자가 공개하면, 사진이나 물건을 보여 주며 이야기해요.</p></div>`;
-  }
-  return `<div class="stage">${tag('now')}
-    <h1>“이게 요즘의 나예요”</h1>
-    <p class="sub"><b>사진첩 최근 사진 한 장</b> 또는 <b>가방 속 물건 하나</b>를 골라 두세요. 내 차례에 보여 주며 이야기해요.</p>
-    <form id="nowForm" class="stack">
-      <label for="nowInput">한 줄 설명 <small>(선택 · 내 차례가 되면 TV에 공개돼요)</small></label>
-      <input id="nowInput" data-draft="now" maxlength="${LINE_MAX}" placeholder="예) 주말마다 가는 동네 카페" autocomplete="off" enterkeyhint="send">
-      <button class="btn btn-primary btn-block">제출하기</button>
-      <button type="button" class="btn btn-ghost btn-block" data-act="now-skip">설명 없이 준비 완료</button>
-      <p class="fine">제출해도 TV에는 바로 안 보여요. 한 사람씩 공개해요.</p>
-    </form>
+// ── 문항 적기(2026 돌아보기 · 2027 계획) ──
+const QA_TEXT = {
+  y26: ['2026 돌아보기', '지난 한 해를 가볍게 돌아봐요.'],
+  y27: ['2027 계획', '거창한 계획 말고, 작은 것 하나씩.'],
+};
+/** 문항 화면. 글자를 넣는 도중에 화면이 통째로 다시 그려지지 않게, 여기서는 문항 목록에만 달린 뼈대를 만들고 나머지(잠금·진행 표시)는 applyQA가 맞춘다 */
+function panelQA() {
+  const qa = S.qa;
+  const [title, lead] = QA_TEXT[qa.part];
+  const items = qa.qs.map((q, i) => `<li class="qa-item">
+      <label for="qa-${i}"><i>${i + 1}</i><span>${esc(q.text)}</span></label>
+      <textarea id="qa-${i}" data-draft="${esc(draftKey(qa.part, q.id))}" data-qa="1" maxlength="${ANSWER_MAX}" rows="2" placeholder="빈칸이어도 괜찮아요" enterkeyhint="done"></textarea>
+      <p class="qa-lock" hidden>📺 TV에서 함께 봤어요 · 이 답은 이제 고칠 수 없어요</p>
+      <p class="qa-late" hidden>📺 TV에서 이미 함께 본 문항이에요. 지금 적어도 돼요 · 다 적고 키보드의 ‘완료’를 누르면 TV에 올라가고, 그 뒤에는 고칠 수 없어요</p>
+    </li>`).join('');
+  return `<div class="stage qa">${tag()}
+    <h1>${title}</h1>
+    <p class="sub">${lead} 떠오르는 것부터 편하게 적어 주세요. <b>빈칸이어도 괜찮아요.</b></p>
+    <div id="qaTv" class="qa-tv" hidden></div>
+    <div id="qaDone" class="done-box" hidden><div class="done-check">✓</div><h2>다 적었어요!</h2><p class="sub">TV를 봐 주세요. 아래에서 더 고쳐도 돼요.</p></div>
+    <p id="qaProg" class="qa-prog"></p>
+    <ol class="qa-list">${items}</ol>
+    <button id="qaDoneBtn" class="btn btn-primary btn-block" data-act="qa-done">다 적었어요 ✓</button>
+    <p class="fine">적는 대로 저절로 저장돼요. TV에는 몇 문항만 골라 <b>닉네임 없이</b> 함께 봐요.</p>
+    <button class="btn btn-ghost btn-block" data-act="sj-show">🔮 내 사주 · 동물 카드 ${drafts['sj.done'] ? '다시 보기' : '만들기'}</button>
   </div>`;
 }
-
-function mineToday(c) {
-  const w = c.kind === 'weather' ? weatherOf(c.v) : null;
-  return `<p class="mine pick">${w ? `<span>${w.e}</span> ${w.l}` : `<span>🎵</span> ${esc(c.v)}`}</p>${c.why ? `<p class="mine">“${esc(c.why)}”</p>` : ''}`;
-}
-
-function panelToday() {
-  if (S.mine && !edit.today) {
-    return `<div class="stage">${tag('today')}${doneBox('제출했어요', mineToday(S.mine), 'today-edit')}
-      <p class="fine">🙈 아직 TV에는 안 보여요. 내 차례에 진행자가 공개하면, 왜 그렇게 골랐는지 들려주세요.</p></div>`;
-  }
-  const song = drafts.kind === 'song';
-  return `<div class="stage">${tag('today')}
-    <h1>오늘의 나는?</h1>
-    <p class="sub">날씨 <b>또는</b> 노래 제목 하나로 오늘의 나를 표현해 주세요.</p>
-    <div class="seg kind">
-      <button type="button" class="${song ? '' : 'on'}" data-act="kind" data-v="weather">🌤 날씨로</button>
-      <button type="button" class="${song ? 'on' : ''}" data-act="kind" data-v="song">🎵 노래로</button>
-    </div>
-    <form id="todayForm" class="stack">
-      ${song
-    ? `<label for="songInput">노래 제목</label>
-      <input id="songInput" data-draft="song" maxlength="${SONG_MAX}" placeholder="예) 밤편지" autocomplete="off" enterkeyhint="next">`
-    : `<div class="weather" role="radiogroup" aria-label="오늘의 날씨">${WEATHER.map((w) => `<button type="button" class="w ${drafts.w === w.id ? 'on' : ''}" data-act="w" data-v="${w.id}" role="radio" aria-checked="${drafts.w === w.id}"><span>${w.e}</span><small>${w.l}</small></button>`).join('')}</div>`}
-      <label for="whyInput">이유 한 줄</label>
-      <input id="whyInput" data-draft="why" maxlength="${LINE_MAX}" placeholder="${song ? '예) 요즘 자꾸 생각나는 사람이 있어서' : '예) 일은 많은데 기분은 괜찮아서'}" autocomplete="off" enterkeyhint="send">
-      <button class="btn btn-primary btn-block">제출하기</button>
-      <p class="fine">제출해도 TV에는 바로 안 보여요. 한 사람씩 공개해요.</p>
-    </form>
-  </div>`;
-}
-
-function panelQ() {
-  const q = S.q;
-  if (!q) {
-    return `<div class="stage center">${tag('q')}
-      <div class="big-emoji">🤔</div>
-      <h1>곧 질문이 나와요</h1>
-      <p class="sub">진행자가 TV에서 상황 질문을 고르고 있어요.</p>
-    </div>`;
-  }
-  const head = `${tag('q')}<h1 class="q-text">${esc(q.text)}</h1>`;
-  if (q.open) {
-    return `<div class="stage">${head}
-      <div class="done-box"><div class="done-check eye">👀</div><h2>TV에 답이 공개됐어요</h2>
-      <p class="sub">닉네임 없이 섞여 있어요. 누구 답인지 맞혀 보세요!</p>
-      ${q.mine ? `<p class="mine">내 답 · “${esc(q.mine)}”</p>` : '<p class="mine none">이번 질문은 답을 내지 않았어요</p>'}</div>
-    </div>`;
-  }
-  if (q.mine && !edit.q) {
-    return `<div class="stage">${head}${doneBox('답을 보냈어요', `<p class="mine">“${esc(q.mine)}”</p>`, 'q-edit')}
-      <p class="fine">TV에는 닉네임 없이 보여요. 공개 전까지 고칠 수 있어요.</p></div>`;
-  }
-  return `<div class="stage">${head}
-    <form id="qForm" class="stack">
-      <label for="qInput">내 답 <small>(닉네임 없이 TV에 보여요)</small></label>
-      <textarea id="qInput" data-draft="q${q.id}" maxlength="${ANSWER_MAX}" rows="3" placeholder="솔직하게 한두 줄" enterkeyhint="send"></textarea>
-      <button class="btn btn-primary btn-block">보내기</button>
-    </form>
-  </div>`;
-}
-
-// ───────────────────────── 위로 뜨는 화면: 즉석 논쟁 · 2차 참여 투표 ─────────────────────────
-function overDebate() {
-  const d = S.debate;
-  const head = `<span class="ov-tag">⚡ 즉석 논쟁</span><h1 class="ov-q">${esc(d.text)}</h1>`;
-  if (d.type === 'vote') {
-    if (d.revealed) {
-      const c = d.counts || [0, 0];
-      const sum = c[0] + c[1];
-      const bar = (i) => {
-        const pct = sum ? Math.round((c[i] / sum) * 100) : 0;
-        return `<div class="res s${i} ${d.mine === i ? 'mine' : ''}"><div class="res-top"><b>${esc(d.opts[i])}</b><span>${c[i]}표 · ${pct}%</span></div><div class="bar"><i style="width:${pct}%"></i></div>${d.mine === i ? '<em>내가 고른 쪽</em>' : ''}</div>`;
-      };
-      return `<div class="ov debate">${head}<p class="ov-sub">결과가 나왔어요. TV를 보며 이야기해요.</p>${bar(0)}${bar(1)}</div>`;
+/** 문항 화면에서 TV 상태에 따라 바뀌는 것들을 맞춘다(입력 칸은 건드리지 않는다). */
+function applyQA() {
+  const qa = S && S.qa;
+  if (!qa || !$('.stage.qa')) return;
+  let filled = 0;
+  let touched = false;
+  qa.qs.forEach((q, i) => {
+    const ta = qaInput(i);
+    if (!ta) return;
+    const key = draftKey(qa.part, q.id);
+    const mine = qa.mine[q.id];
+    const locked = qa.locked.includes(q.id) && mine != null; // TV에 띄운 문항에 내 답이 올라가 있다
+    // 잠긴 답은 TV에 보인 그대로, 다른 브라우저로 다시 들어온 경우에는 TV가 기억하는 답으로 채운다
+    if (locked ? cleanText(drafts[key] ?? '', ANSWER_MAX) !== mine : drafts[key] == null && mine != null) {
+      drafts[key] = mine;
+      ta.value = mine;
+      touched = true;
     }
-    const b = (i) => `<button class="vote-opt s${i} ${d.mine === i ? 'picked' : d.mine != null ? 'dim' : ''}" data-act="vote" data-i="${i}"><small>${'AB'[i]}</small>${esc(d.opts[i])}${d.mine === i ? '<em>내가 고른 쪽</em>' : ''}</button>`;
-    return `<div class="ov debate">${head}
-      ${b(0)}<span class="ov-vs">vs</span>${b(1)}
-      <p class="ov-sub">${d.mine != null ? '골랐어요! 결과 공개 전까지 바꿀 수 있어요.' : '하나를 눌러 주세요. 누가 골랐는지는 안 보여요.'}</p>
-    </div>`;
-  }
-  if (d.mine && !edit.say) {
-    return `<div class="ov debate">${head}
-      <div class="done-box dark"><div class="done-check">✓</div><h2>${d.revealed ? 'TV에 의견이 공개됐어요' : '의견을 보냈어요'}</h2><p class="mine">“${esc(d.mine)}”</p>
-      ${d.revealed ? '' : '<button class="btn btn-ghost btn-block" data-act="say-edit">고치기</button>'}</div>
-      <p class="ov-sub">TV에는 닉네임 없이 모아서 보여요.</p>
-    </div>`;
-  }
-  return `<div class="ov debate">${head}
-    <form id="sayForm" class="stack">
-      <label for="sayInput">한 줄 의견 <small>(닉네임 없이 TV에 보여요)</small></label>
-      <textarea id="sayInput" data-draft="say${d.id}" maxlength="${SAY_MAX}" rows="2" placeholder="내 생각은…" enterkeyhint="send"></textarea>
-      <button class="btn btn-primary btn-block">보내기</button>
+    ta.readOnly = locked;
+    const li = ta.closest('.qa-item');
+    li.classList.toggle('locked', locked);
+    li.classList.toggle('on-tv', qa.tv === q.id);
+    $('.qa-lock', li).hidden = !locked;
+    $('.qa-late', li).hidden = !(qa.locked.includes(q.id) && mine == null);
+    if (cleanText(ta.value, ANSWER_MAX)) filled++;
+  });
+  const doneKey = `done:${qa.part}`;
+  if (drafts[doneKey] == null && qa.done) { drafts[doneKey] = true; touched = true; }
+  if (touched) saveDrafts();
+  $('#qaProg').textContent = `${qa.qs.length}문항 중 ${filled}개 적었어요 · 저절로 저장돼요`;
+  const tv = $('#qaTv');
+  const at = qa.qs.findIndex((q) => q.id === qa.tv);
+  tv.hidden = at < 0;
+  if (at >= 0) tv.innerHTML = `📺 지금 TV에서 함께 보는 문항<b>${at + 1}. ${esc(qa.qs[at].text)}</b><small>누구 답일지 맞혀 보세요</small>`;
+  const done = !!drafts[doneKey];
+  $('#qaDone').hidden = !done;
+  const btn = $('#qaDoneBtn');
+  btn.textContent = done ? '아직 더 쓸래요' : '다 적었어요 ✓';
+  btn.classList.toggle('btn-primary', !done);
+  btn.classList.toggle('btn-ghost', done);
+}
+
+// ── 사주 · 나라는 사람은? ──
+const opts = (list, placeholder) => `<option value="">${placeholder}</option>${list.map(([v, l]) => `<option value="${v}">${l}</option>`).join('')}`;
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => a + i);
+const hourLabel = (h) => `${h < 12 ? '오전' : '오후'} ${h % 12 === 0 ? 12 : h % 12}시`;
+const SJ_ERR = {
+  need: '태어난 해·달·날을 모두 골라 주세요.',
+  time: '태어난 시간을 고르거나 ‘모름’을 눌러 주세요.',
+  date: '없는 날짜예요. 날짜를 다시 확인해 주세요.',
+  lunar: '그 음력 날짜는 없어요. 날짜를 다시 확인해 주세요.',
+  leap: '그 달에는 윤달이 없어요. 윤달 표시를 꺼 주세요.',
+  calc: '계산하지 못했어요. 날짜를 다시 확인해 주세요.',
+};
+
+function sajuForm() {
+  const L = lib();
+  const lunar = drafts['sj.cal'] === 'lunar';
+  const y = Number(drafts['sj.y']) || 0;
+  const m = Number(drafts['sj.m']) || 0;
+  const canLeap = lunar && y && m && L.hasLeapMonth(y, m);
+  if (!canLeap) drafts['sj.leap'] = false;
+  const leap = !!drafts['sj.leap'];
+  let maxDay = lunar ? 30 : 31;
+  if (y && m) maxDay = lunar ? (L.lunarMonthDays(y, m, leap) || 30) : new Date(Date.UTC(y, m, 0)).getUTCDate();
+  if (Number(drafts['sj.d']) > maxDay) drafts['sj.d'] = '';
+  const know = drafts['sj.know'] || '';
+  const thisYear = Math.min(YEAR_MAX, Math.max(YEAR_MIN, new Date().getFullYear()));
+  return `<div class="stage saju">${tag()}
+    <h1>나라는 사람이 <em>동물</em>이라면?</h1>
+    <p class="sub">생년월일을 넣으면 사주팔자와 내 <b>동물·꽃·계절 카드</b>가 나와요.</p>
+    <form id="sajuForm" class="stack" autocomplete="off">
+      <label>생년월일</label>
+      <div class="seg cal"><button type="button" class="${lunar ? '' : 'on'}" data-act="sj-cal" data-v="solar">양력</button><button type="button" class="${lunar ? 'on' : ''}" data-act="sj-cal" data-v="lunar">음력</button></div>
+      <div class="sel-row">
+        <select data-draft="sj.y" aria-label="태어난 해">${opts(range(YEAR_MIN, thisYear).reverse().map((v) => [v, `${v}년`]), '년')}</select>
+        <select data-draft="sj.m" aria-label="태어난 달">${opts(range(1, 12).map((v) => [v, `${v}월`]), '월')}</select>
+        <select data-draft="sj.d" aria-label="태어난 날">${opts(range(1, maxDay).map((v) => [v, `${v}일`]), '일')}</select>
+      </div>
+      ${canLeap ? `<button type="button" class="leap ${leap ? 'on' : ''}" data-act="sj-leap" aria-pressed="${leap}"><i>${leap ? '✓' : ''}</i>윤달이에요 <small>(${y}년에는 윤${m}월이 있어요)</small></button>` : ''}
+      <label>태어난 시간</label>
+      <div class="seg know"><button type="button" class="${know === 'yes' ? 'on' : ''}" data-act="sj-know" data-v="yes">시간을 알아요</button><button type="button" class="${know === 'no' ? 'on' : ''}" data-act="sj-know" data-v="no">모름</button></div>
+      ${know === 'yes' ? `<div class="sel-row two">
+        <select data-draft="sj.h" aria-label="태어난 시">${opts(range(0, 23).map((v) => [v, hourLabel(v)]), '시')}</select>
+        <select data-draft="sj.mi" aria-label="태어난 분">${opts(range(0, 59).map((v) => [v, `${v}분`]), '분')}</select>
+      </div><p class="field-help">대략만 알아도 괜찮아요. 분을 모르면 비워 두세요.</p>` : know === 'no' ? '<p class="field-help">괜찮아요. 시주만 ‘모름’으로 나오고 나머지는 그대로 볼 수 있어요.</p>' : ''}
+      ${sjErr ? `<p class="err">${esc(SJ_ERR[sjErr] || SJ_ERR.calc)}</p>` : ''}
+      <button class="btn btn-primary btn-block">내 사주 · 카드 보기</button>
     </form>
+    <p class="privacy">🔒 생년월일과 태어난 시간은 <b>이 휴대폰 안에서만</b> 계산하고 어디에도 보내지 않아요. TV에는 닉네임과 동물·꽃·계절 카드만 올라가요.</p>
+    ${S.stage !== 'saju' ? '<button class="btn btn-ghost btn-block" data-act="sj-back">← 돌아가기</button>' : ''}
+    <p class="fun-note">재미로 보는 사주예요</p>
   </div>`;
 }
 
+const elChip = (e) => `<em class="el e${e}">${ELEMENTS[e]}</em>`;
+function pillarBox(label, suffix, p) {
+  if (!p) return `<div class="pillar unknown"><small>${label}</small><b>모름</b><span class="els">시간을 몰라도 괜찮아요</span></div>`;
+  return `<div class="pillar"><small>${label}</small><b>${pillarName(p)}<i>${suffix}</i></b><span class="els">${elChip(STEM_ELEMENT[p.stem])}${elChip(BRANCH_ELEMENT[p.branch])}</span></div>`;
+}
+
+function sajuResult(r) {
+  const input = sajuInput();
+  const di = pillarIndex(r.day);
+  const stem = r.day.stem;
+  const total = r.elements.reduce((a, b) => a + b, 0);
+  const max = Math.max(...r.elements, 1);
+  const birth = `양력 ${r.solar.y}년 ${r.solar.m}월 ${r.solar.d}일${r.lunar ? ` · 음력 ${r.lunar.leap ? '윤' : ''}${r.lunar.m}월 ${r.lunar.d}일` : ''} · ${input.time ? `${hourLabel(input.time.h)} ${input.time.mi}분` : '시간 모름'}`;
+  const text = `${pillarName(r.year)}년 · ${pillarName(r.month)}월 · ${pillarName(r.day)}일 · ${r.hour ? `${pillarName(r.hour)}시` : '시 모름'}`;
+  const notes = [
+    r.hour ? `태어난 시간은 ${BRANCHES[r.hour.branch]}시(${r.hourText})로 봤어요.` : '',
+    r.dst ? '서머타임을 쓰던 때라 한 시간을 빼고 계산했어요.' : '',
+    r.edge ? '절기가 바뀌는 날에 태어나서, 태어난 시간에 따라 월주(또는 년주)가 달라질 수 있어요.' : '',
+  ].filter(Boolean);
+  const sent = S.saju && S.saju.mine && S.saju.mine.p === di && S.saju.mine.s === r.season;
+  const bars = r.elements.map((n, e) => `<div class="five-row e${e}"><b>${ELEMENTS[e]}</b><span class="five-bar"><i style="width:${Math.round((n / max) * 100)}%"></i></span><em>${n}</em></div>`).join('');
+  const who = (cls, art, kind, name, sub, body, why) => `<article class="who-card ${cls}">
+      <div class="who-art">${art}</div>
+      <div class="who-text"><small>${kind}</small><h3>${esc(name)}</h3>${sub ? `<p class="who-tag">${esc(sub)}</p>` : ''}<p>${esc(body)}</p><p class="who-why">${esc(why)}</p></div>
+    </article>`;
+  return `<div class="stage saju-res">${tag()}
+    <h1>${esc(S.you.name)} 님의 사주팔자</h1>
+    <p class="sj-birth">${esc(birth)}</p>
+    ${S.saju && S.saju.shown ? '<p class="shown-note">🎉 TV 도감에서 내 카드의 주인이 공개됐어요!</p>' : ''}
+    <div class="pillars" aria-label="${esc(text)}">${pillarBox('년주', '년', r.year)}${pillarBox('월주', '월', r.month)}${pillarBox('일주', '일', r.day)}${pillarBox('시주', '시', r.hour)}</div>
+    <p class="pillar-line">${esc(text)}</p>
+    ${notes.length ? `<ul class="sj-notes">${notes.map((n) => `<li>${esc(n)}</li>`).join('')}</ul>` : ''}
+    <section class="five"><h2>오행 분포 <small>${total}글자에 든 기운</small></h2>${bars}</section>
+    <h2 class="sec">나라는 사람이 ○○라면?</h2>
+    ${who('animal', animalSvg(di, animalName(di)), '동물이라면', animalName(di), DAY_TEXT[di][0], DAY_TEXT[di][1], `일주 ‘${pillarName(r.day)}’ = ${COLOR_NAMES[STEM_ELEMENT[stem]]}(${ELEMENTS[STEM_ELEMENT[stem]]}) ${ANIMAL_NAMES[r.day.branch]}`)}
+    ${who('flower', flowerSvg(stem, FLOWER_NAMES[stem]), '꽃이라면', FLOWER_NAMES[stem], '', FLOWER_TEXT[stem], `일간 ‘${STEMS[stem]}’의 꽃`)}
+    ${who('season', seasonSvg(r.season, SEASON_NAMES[r.season]), '계절이라면', SEASON_NAMES[r.season], '', SEASON_TEXT[r.season], `태어난 달(월지 ‘${BRANCHES[r.month.branch]}’) 기준`)}
+    <section class="wish"><div class="wish-art">${mascotSvg()}</div><div><small>2027 정미년 · 붉은 양의 해</small><p>${esc(WISH_2027[stem])}</p></div></section>
+    <p class="sent-note ${sent ? 'on' : ''}">${sent ? '📺 TV 도감에 내 동물·꽃·계절 카드를 올렸어요 (닉네임은 진행자가 공개할 때까지 숨겨져요)' : '📺 TV 도감에 카드를 올리는 중…'}</p>
+    <button class="btn btn-ghost btn-block" data-act="sj-redo">생년월일 다시 넣기</button>
+    ${S.stage !== 'saju' ? '<button class="btn btn-ghost btn-block" data-act="sj-back">← 돌아가기</button>' : ''}
+    <p class="fun-note">재미로 보는 사주예요</p>
+  </div>`;
+}
+
+function panelSaju() {
+  if (!lib()) {
+    return `<div class="stage center">${tag()}<div class="big-emoji">🧭</div><h1>계산 도구를 불러오지 못했어요</h1><p class="sub">화면을 새로고침해 주세요.</p><button class="btn btn-primary btn-block" data-act="reload">새로고침</button></div>`;
+  }
+  const r = myResult();
+  return r && r.ok ? sajuResult(r) : sajuForm();
+}
+
+// ───────────────────────── 위로 뜨는 화면: 2차 참여 투표 ─────────────────────────
 /** 2차 참여 투표: 진행자가 TV에서 투표를 열어 둔 동안 뜬다. 고른 뒤에도 다시 고를 수 있다. */
 function overNext() {
   const my = S.next.my;
@@ -493,44 +641,30 @@ function paint(el, html) {
     else if (x.dataset.draft === 'name' && lastName) { x.value = lastName; drafts.name = lastName; }
   }
   if (focusKey) {
-    const x = $(`[data-draft="${focusKey}"]`, el);
-    if (x) { try { x.focus(); x.setSelectionRange(x.value.length, x.value.length); } catch { /* 무시 */ } }
+    const x = $$('[data-draft]', el).find((y) => y.dataset.draft === focusKey);
+    if (x) { try { x.focus(); if (x.setSelectionRange) x.setSelectionRange(x.value.length, x.value.length); } catch { /* 무시 */ } }
   }
   return true;
 }
 
-/** 지금 TV에 공개된 사람의 답(휴대폰 위쪽 안내 띠에 함께 보여 준다) */
-function spotCard() {
-  const c = S.spotCard;
-  if (!c) return '';
-  if (S.stage === 'now') return c.text ? `<span class="spot-card">“${esc(c.text)}”</span>` : '';
-  const w = c.kind === 'weather' ? weatherOf(c.v) : null;
-  return `<span class="spot-card">${w ? `${w.e} ${w.l}` : `🎵 ${esc(c.v)}`}${c.why ? ` · “${esc(c.why)}”` : ''}</span>`;
-}
-
 function renderRoom() {
-  const st = STAGES[S.stage] || STAGES.lobby;
-  $('#topStage').textContent = st.no ? `${st.no} ${st.name}` : '';
+  $('#topStage').textContent = S.stage === 'lobby' ? '' : S.label;
   $('#topMe').innerHTML = `<i class="face c${S.you.c}">${esc([...S.you.name][0] || '?')}</i>${esc(S.you.name)}`;
-  // 지금 공개 중인 사람 안내(요즘의 나 · 오늘의 나). 다른 사람 답은 TV에 공개된 그 사람 것만 보인다.
-  const spot = $('#spot');
-  spot.hidden = !S.spot;
-  spot.className = S.spotMe ? 'me' : '';
-  spot.innerHTML = S.spotMe
-    ? `🎤 <b>지금 내 차례예요!</b> ${S.stage === 'today' ? '왜 그렇게 골랐는지 들려주세요' : '보여 주며 이야기해 주세요'}`
-    : `🎤 지금은 <b>${esc(S.spot)}</b> 님 이야기를 듣는 중${spotCard()}`;
-  const html = S.stage === 'now' ? panelNow() : S.stage === 'today' ? panelToday() : S.stage === 'q' ? panelQ() : panelLobby();
+  const view = showSaju || S.stage === 'saju' ? 'saju' : PARTS.includes(S.stage) && S.qa ? 'qa' : 'lobby';
+  const html = view === 'saju' ? panelSaju() : view === 'qa' ? panelQA() : panelLobby();
   const panel = $('#panel');
-  panel.dataset.view = S.stage + (S.stage === 'q' && S.q ? (S.q.open ? '-open' : S.q.mine && !edit.q ? '-sent' : '-form') : (S.stage === 'now' || S.stage === 'today') ? (S.mine && !edit[S.stage] ? '-sent' : '-form') : '');
+  const r = view === 'saju' ? myResult() : null;
+  panel.dataset.view = view === 'saju' ? (r && r.ok ? 'saju-result' : 'saju-form') : view === 'qa' ? S.qa.part : 'lobby';
   paint(panel, html);
-  // 위로 뜨는 화면. 즉석 논쟁과 2차 투표는 TV에서 동시에 열리지 않는다(혹시 겹치면 논쟁이 먼저).
+  if (view === 'qa') applyQA();
+  // 위로 뜨는 화면(2차 참여 투표)
   const over = $('#over');
-  const kind = S.debate ? 'debate' : S.next ? 'next' : '';
+  const kind = S.next ? 'next' : '';
   if (kind && over.hidden) { const a = document.activeElement; if (a && panel.contains(a)) a.blur(); } // 아래 화면의 키보드를 내린다(적던 내용은 그대로)
   over.hidden = !kind;
-  over.dataset.view = kind + (S.debate ? `-${S.debate.type}${S.debate.revealed ? '-revealed' : ''}` : '');
+  over.dataset.view = kind;
   document.body.classList.toggle('has-over', !!kind);
-  if (kind) paint(over, kind === 'debate' ? overDebate() : overNext());
+  if (kind) paint(over, overNext());
   else { over._html = ''; over.innerHTML = ''; }
 }
 
@@ -563,7 +697,40 @@ document.addEventListener('input', (e) => {
   if (!k) return;
   drafts[k] = e.target.value;
   saveDrafts();
+  if (e.target.dataset.qa) {
+    // 글자를 넣는 동안에는 화면을 다시 그리지 않는다(한글 조합이 끊기지 않게). 진행 숫자만 고친다.
+    const n = $$('textarea[data-qa]').filter((x) => cleanText(x.value, ANSWER_MAX)).length;
+    const prog = $('#qaProg');
+    if (prog && S && S.qa) prog.textContent = `${S.qa.qs.length}문항 중 ${n}개 적었어요 · 저절로 저장돼요`;
+    scheduleAnswers(900);
+  }
 });
+
+document.addEventListener('change', (e) => {
+  const k = e.target.dataset && e.target.dataset.draft;
+  if (!k) return;
+  if (e.target.dataset.qa) return scheduleAnswers(150); // 칸을 떠나면 바로 보낸다
+  if (k.startsWith('sj.')) { drafts[k] = e.target.value; saveDrafts(); sjErr = ''; render(); } // 달이 바뀌면 날 수·윤달 칸이 달라진다
+});
+
+function submitSaju() {
+  const L = lib();
+  if (!L) return;
+  if (!drafts['sj.y'] || !drafts['sj.m'] || !drafts['sj.d']) { sjErr = 'need'; return render(); }
+  const know = drafts['sj.know'];
+  if (know !== 'no' && !(know === 'yes' && drafts['sj.h'] !== '' && drafts['sj.h'] != null)) { sjErr = 'time'; return render(); }
+  let r;
+  try { r = L.calc(sajuInput()); } catch { r = { ok: false, err: 'calc' }; }
+  if (!r.ok) { sjErr = r.err; return render(); }
+  sjErr = '';
+  drafts['sj.done'] = true;
+  saveDrafts();
+  cardTries = 0;
+  render();
+  window.scrollTo(0, 0);
+  $('#panel').scrollTop = 0;
+  sendCard(r);
+}
 
 document.addEventListener('click', (e) => {
   const b = e.target.closest('[data-act]');
@@ -572,18 +739,24 @@ document.addEventListener('click', (e) => {
   const act = b.dataset.act;
   switch (act) {
     case 'reload': location.reload(); break;
-    case 'now-skip': if (sendOrWarn({ t: 'now', text: '' })) { drafts.now = ''; saveDrafts(); edit.now = false; } break;
-    case 'now-edit': edit.now = true; drafts.now = S.mine ? S.mine.text : ''; render(); $('#nowInput').focus(); break;
-    case 'today-edit':
-      edit.today = true;
-      if (S.mine) Object.assign(drafts, { kind: S.mine.kind, why: S.mine.why }, S.mine.kind === 'song' ? { song: S.mine.v } : { w: S.mine.v });
-      render();
+    case 'qa-done': {
+      if (!S || !S.qa) break;
+      const key = `done:${S.qa.part}`;
+      drafts[key] = !drafts[key];
+      saveDrafts();
+      applyQA();
+      if (drafts[key]) { $('#panel').scrollTop = 0; window.scrollTo(0, 0); }
+      ansTries = 0;
+      sendAnswers();
+      if (!online) toast('연결되는 대로 보낼게요.');
       break;
-    case 'kind': drafts.kind = b.dataset.v === 'song' ? 'song' : 'weather'; saveDrafts(); render(); break;
-    case 'w': drafts.w = b.dataset.v; saveDrafts(); render(); break;
-    case 'q-edit': edit.q = true; if (S.q) drafts['q' + S.q.id] = S.q.mine || ''; render(); $('#qInput').focus(); break;
-    case 'say-edit': edit.say = true; if (S.debate) drafts['say' + S.debate.id] = S.debate.mine || ''; render(); $('#sayInput').focus(); break;
-    case 'vote': if (S.debate) sendOrWarn({ t: 'vote', id: S.debate.id, i: Number(b.dataset.i) }); break;
+    }
+    case 'sj-cal': drafts['sj.cal'] = b.dataset.v === 'lunar' ? 'lunar' : 'solar'; sjErr = ''; saveDrafts(); render(); break;
+    case 'sj-leap': drafts['sj.leap'] = !drafts['sj.leap']; sjErr = ''; saveDrafts(); render(); break;
+    case 'sj-know': drafts['sj.know'] = b.dataset.v === 'yes' ? 'yes' : 'no'; sjErr = ''; saveDrafts(); render(); break;
+    case 'sj-redo': drafts['sj.done'] = false; sjErr = ''; saveDrafts(); render(); $('#panel').scrollTop = 0; break;
+    case 'sj-show': showSaju = true; sjErr = ''; render(); $('#panel').scrollTop = 0; break;
+    case 'sj-back': showSaju = false; render(); $('#panel').scrollTop = 0; break;
     case 'next-vote': sendOrWarn({ t: 'next', v: b.dataset.v }); break;
     default: break;
   }
@@ -609,30 +782,14 @@ document.addEventListener('submit', (e) => {
     if (online && welcomed) send({ t: 'join', name }); // 아직 연결 전이면 연결되는 대로(welcome) 보낸다
     return render();
   }
-  if (!S) return;
-  if (id === 'nowForm') {
-    if (sendOrWarn({ t: 'now', text: cleanText($('#nowInput').value, LINE_MAX) })) edit.now = false;
-  } else if (id === 'todayForm') {
-    const song = drafts.kind === 'song';
-    const v = song ? cleanText($('#songInput').value, SONG_MAX) : drafts.w;
-    if (!v) return toast(song ? '노래 제목을 적어 주세요.' : '날씨를 하나 골라 주세요.');
-    if (sendOrWarn({ t: 'today', kind: song ? 'song' : 'weather', v, why: cleanText($('#whyInput').value, LINE_MAX) })) edit.today = false;
-  } else if (id === 'qForm' && S.q) {
-    const text = cleanText($('#qInput').value, ANSWER_MAX);
-    if (!text) return toast('답을 적어 주세요.');
-    if (sendOrWarn({ t: 'ans', id: S.q.id, text })) edit.q = false;
-  } else if (id === 'sayForm' && S.debate) {
-    const text = cleanText($('#sayInput').value, SAY_MAX);
-    if (!text) return toast('의견을 적어 주세요.');
-    if (sendOrWarn({ t: 'say', id: S.debate.id, text })) edit.say = false;
-  }
+  if (id === 'sajuForm' && S) submitSaju();
 });
 
-// 여러 줄 입력 칸에서 Enter = 보내기(줄바꿈은 쓰지 않는다)
+// 답 칸에서 Enter = 줄바꿈 대신 키보드 내리기(답은 저절로 저장된다)
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Enter' || e.isComposing || e.target.tagName !== 'TEXTAREA') return;
   e.preventDefault();
-  if (e.target.form) e.target.form.requestSubmit();
+  e.target.blur();
 });
 
 // ───────────────────────── 시작 ─────────────────────────
@@ -640,4 +797,7 @@ render();
 if (mode === 'live') connect();
 keepAwake();
 // 자동 테스트·점검용
-window.__play = { get S() { return S; }, get online() { return online; }, get via() { return !online ? 'offline' : conn && conn.relay ? 'relay' : 'direct'; }, get drafts() { return drafts; } };
+window.__play = {
+  get S() { return S; }, get online() { return online; }, get via() { return !online ? 'offline' : conn && conn.relay ? 'relay' : 'direct'; }, get drafts() { return drafts; },
+  get result() { return myResult(); },
+};

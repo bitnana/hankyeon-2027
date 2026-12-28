@@ -1,21 +1,23 @@
 // 전체 흐름 확인: TV 1대 + 직접 연결 휴대폰 1대(크롬) + 직접 연결이 막힌 휴대폰 1대(WebKit, iPhone → 예비 통로)
-//   로컬: node flow.mjs / 배포 주소: BASE_URL=https://bitnana.github.io/hankyeon-talk node flow.mjs
+//   로컬: node flow.mjs / 배포 주소: BASE_URL=https://bitnana.github.io/hankyeon-2027 node flow.mjs
 //   WebKit 설치: npx playwright-core install webkit
-// 입장 → ① 요즘의 나 → ② 오늘의 나(둘 다: 제출해도 TV에 안 보임 → 한 사람씩 공개 → 다음 사람 → TV 새로고침) → ③ 상황 질문 → ⚡ 즉석 논쟁(투표형·답변형, 닫은 뒤 하던 화면 복귀)
-// → next? 2차 투표 → 설문 QR(해독) → 질문 편집 → TV 새로고침 뒤 유지 → 전체 리셋
+// 관리자 비밀번호 → 닉네임 입장 → ① 사주(양력·음력·윤달·시간 모름 → 한글 사주·오행·동물/꽃/계절 카드 → TV 도감 익명 공개 → 주인 공개)
+// → ② 2026 돌아보기(10문항 적기 → 공개 대상 체크/건너뛰기 → 닉네임 없이 공개 → 카드를 눌러 주인 공개 → 늦게 적은 답) → TV 새로고침
+// → ③ 2027 계획 → 단계 순서 바꾸기 → 문항 추가·수정·삭제 → next? 2차 투표 → 설문 QR(해독) → 전체 리셋
+// 화면마다 한자가 없는지, 생년월일이 휴대폰 밖으로 나가지 않는지도 본다.
 // 캡처는 tests/out/local/ 또는 tests/out/live/ 에 남는다(SHOTS=0 이면 찍지 않음).
 import { webkit, devices } from 'playwright-core';
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { setup, sleep, openHost, join, until, G, NO_P2P } from './lib.mjs';
+import { setup, sleep, openHost, join, until, G, NO_P2P, hanja, fillSaju } from './lib.mjs';
 
 const live = !!process.env.BASE_URL;
 const T = await setup({ port: 8821, shots: `tests/out/${live ? 'live' : 'local'}`, base: process.env.BASE_URL });
 const { check, step, shot, BASE, OUT } = T;
 const SURVEY_URL = 'https://naver.me/5ho2oHcm';
-const A = '민지';
-const B = '준호';
+const A = '고래';
+const B = '달빛';
 
 const via = (page) => page.evaluate(() => window.__play.via);
 const panel = (page, view) => page.waitForSelector(`#panel[data-view="${view}"]`, { timeout: 20000 }).then(() => true, () => false);
@@ -23,11 +25,28 @@ const over = (page, view) => page.waitForSelector(`#over[data-view="${view}"]:no
 const noOver = (page) => until(() => page.evaluate(() => document.querySelector('#over').hidden));
 const tvText = (tv, sel = '#dynView') => tv.evaluate((s) => document.querySelector(s).innerText, sel);
 const tvHas = (tv, ...words) => until(async () => { const t = await tvText(tv); return words.every((w) => t.includes(w)); });
+const text = (page, sel = '#panel') => page.evaluate((s) => document.querySelector(s).innerText, sel);
+const has = (page, ...words) => until(async () => { const t = await text(page); return words.every((w) => t.includes(w)); });
 const ctx = (tv, act) => tv.click(`#ctx [data-act="${act}"]`);
+const dom = (page) => page.evaluate(() => document.documentElement.outerHTML);
+const steps = (tv) => tv.evaluate(() => [...document.querySelectorAll('#steps button')].map((b) => b.textContent.trim()).join(' | '));
 const snap = (tv) => G(tv, () => {
-  const g = window.__talk.G;
-  return JSON.stringify({ code: g.code, stage: g.stage, players: g.players.map((p) => [p.id, p.key, p.name]), now: g.now, today: g.today, q: g.q, debate: g.debate, next: g.next });
+  const g = window.__plan.G;
+  return JSON.stringify({ code: g.code, stage: g.stage, players: g.players.map((p) => [p.id, p.key, p.name]), saju: g.saju, y26: g.y26, y27: g.y27, next: g.next });
 });
+const noHanja = async (name, ...pages) => {
+  const found = (await Promise.all(pages.map(hanja))).join('');
+  check(`한자 없음 · ${name}`, found === '', found);
+};
+// 휴대폰이 TV로 보내는 것을 모두 적어 둔다(직접 연결은 JSON 글자 그대로 나간다)
+const RECORD = () => {
+  window.__sent = [];
+  const send = RTCDataChannel.prototype.send;
+  RTCDataChannel.prototype.send = function (d) {
+    try { window.__sent.push(typeof d === 'string' ? d : new TextDecoder().decode(d instanceof ArrayBuffer ? d : d.buffer || new ArrayBuffer(0))); } catch { /* 무시 */ }
+    return send.apply(this, arguments);
+  };
+};
 
 const wk = await webkit.launch({ headless: !process.env.HEADED });
 try {
@@ -42,14 +61,17 @@ try {
   check('틀린 비밀번호는 안 열림', await tv.isVisible('#gateErr'));
   await tv.fill('#gateInput', '1234');
   await tv.click('#gateForm button');
-  await tv.waitForFunction(() => window.__talk && window.__talk.netOk && /^\d{4}$/.test(document.querySelector('#code').textContent), null, { timeout: 40000 });
-  const code = await G(tv, () => window.__talk.G.code);
+  await tv.waitForFunction(() => window.__plan && window.__plan.netOk && /^\d{4}$/.test(document.querySelector('#code').textContent), null, { timeout: 40000 });
+  const code = await G(tv, () => window.__plan.G.code);
   check('비밀번호 1234로 TV 화면이 열리고 방 코드·QR이 보임', /^\d{4}$/.test(code) && await tv.isVisible('#qr svg'), code);
-  check('TV 위쪽에 ⚡ 즉석 논쟁 · next? · 📝 설문 단추', (await tv.textContent('#debateBtn')).includes('즉석 논쟁') && (await tv.textContent('#nextBtn')).trim() === 'next?' && (await tv.textContent('#surveyBtn')).trim() === '📝 설문');
-  check('설문 단추가 맨 오른쪽 위', await tv.evaluate(() => { const r = document.querySelector('#surveyBtn').getBoundingClientRect(); return r.right > innerWidth * 0.95 && r.top < innerHeight * 0.1; }));
+  check('TV 위쪽에 next? · 📝 설문 단추, 설문이 맨 오른쪽 위', (await tv.textContent('#nextBtn')).trim() === 'next?' && (await tv.textContent('#surveyBtn')).trim() === '📝 설문'
+    && await tv.evaluate(() => { const r = document.querySelector('#surveyBtn').getBoundingClientRect(); return r.right > innerWidth * 0.95 && r.top < innerHeight * 0.1; }));
+  check('기본 단계 순서: 입장 → ① 사주 → ② 돌아보기 → ③ 계획', (await steps(tv)) === '입장 | ① 사주 | ② 돌아보기 | ③ 계획', await steps(tv));
+  check('TV 입장 화면 문구(편안한 말투 · 닉네임만)', await tv.evaluate(() => { const t = document.querySelector('.lobby-right').innerText; return t.includes('거창한 계획 말고, 작은 것 하나씩') && t.includes('닉네임만 적고 들어오면 돼요') && t.includes('붉은 양의 해'); }));
   await sleep(1500);
 
-  const { page: a } = await T.newPhone('크롬폰');
+  const { ctx: actx, page: a } = await T.newPhone('크롬폰');
+  await actx.addInitScript(RECORD);
   const bctx = await wk.newContext({ ...devices['iPhone 14'], locale: 'ko-KR' });
   await bctx.addInitScript(NO_P2P);
   const b = await bctx.newPage();
@@ -59,10 +81,8 @@ try {
 
   await a.goto(`${BASE}/play.html?room=${code}`);
   await a.waitForSelector('#nameInput');
-  check('휴대폰 첫 화면: 입력 칸은 닉네임 하나뿐(나이·사는 곳 없음)', await a.evaluate(() => document.querySelectorAll('#app input, #app select, #app textarea').length === 1));
-  const joinText = await a.evaluate(() => document.querySelector('#app').innerText);
-  check('휴대폰 입장 칸: 이름 대신 닉네임을 물음', joinText.includes('불리고 싶은 닉네임') && joinText.includes('오늘 불릴 닉네임을 적어 주세요 (실명 아니어도 돼요)') && (await a.getAttribute('#nameInput', 'placeholder')) === '닉네임' && !joinText.replace('이름·나이·사는 곳·직업은 묻지 않아요', '').includes('이름'), joinText.replace(/\n+/g, ' / '));
-  check('TV 입장 화면: "닉네임만 적고 들어오면 돼요"', await tv.evaluate(() => { const t = document.querySelector('#lobby, .lobby-right')?.innerText || document.body.innerText; return t.includes('닉네임만 적고 들어오면 돼요') && t.includes('이름 · 나이 · 사는 곳 · 직업은 묻지 않아요'); }));
+  check('휴대폰 첫 화면: 입력 칸은 닉네임 하나뿐(이름·나이·사는 곳 없음)', await a.evaluate(() => document.querySelectorAll('#app input, #app select, #app textarea').length === 1)
+    && (await a.getAttribute('#nameInput', 'placeholder')) === '닉네임' && (await text(a, '#app')).includes('이름·나이·사는 곳은 묻지 않아요'));
   await shot(a, '01-phone-name');
   await a.fill('#nameInput', A);
   await a.click('#nameForm button');
@@ -75,187 +95,207 @@ try {
   check('TV 입장 화면에 두 닉네임', await until(async () => { const t = await tvText(tv, '#lobbyPeople'); return t.includes(A) && t.includes(B); }));
   await shot(tv, '02-tv-lobby');
   await shot(b, '02-iphone-lobby');
+  await noHanja('입장 화면(TV·휴대폰)', tv, a, b);
+  const idA = await G(tv, (n) => window.__plan.G.players.find((p) => p.name === n).id, A);
+  const idB = await G(tv, (n) => window.__plan.G.players.find((p) => p.name === n).id, B);
 
-  step('① 요즘의 나 · 제출해도 TV에 안 보이고 한 사람씩 공개');
-  const NOW_A = '주말마다 가는 동네 카페';
-  const dom = (page) => page.evaluate(() => document.documentElement.innerHTML); // 화면에 안 보이는 곳까지 포함한 전체
-  const seen = (page) => page.evaluate(() => JSON.stringify(window.__play.S)); // 그 휴대폰이 TV에게서 받은 것 전부
-  const reveal = (tv) => tv.evaluate(() => { const r = document.querySelector('.reveal'); return r ? r.innerText : ''; });
-  const cardSt = (tv, id) => tv.evaluate((i) => document.querySelector(`.card[data-id="${i}"]`).dataset.st, id);
-  await tv.click('#steps [data-v="now"]');
-  check('TV 안내 문구', await tvHas(tv, '사진첩 최근 사진 한 장', '가방 속 물건 하나', '이게 요즘의 나예요'));
-  check('휴대폰에 입력 화면', await panel(a, 'now-form') && await panel(b, 'now-form'));
-  await a.fill('#nowInput', NOW_A);
-  await a.click('#nowForm button.btn-primary');
-  check('한 명만 냈을 때: TV에 "제출 1 / 2명", 답은 안 보임', await tvHas(tv, '제출 1 / 2명') && !(await dom(tv)).includes(NOW_A));
-  await b.click('[data-act="now-skip"]'); // 설명은 선택
-  check('TV: 제출 2 / 2명 · 닉네임 카드 두 장이 뒤집힌 상태(제출 완료)', await tvHas(tv, A, B, '제출 2 / 2명', '제출 완료') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
-  check('TV 어디에도 낸 답이 없음(화면 글자·페이지 전체)', !(await tvText(tv)).includes(NOW_A) && !(await dom(tv)).includes(NOW_A) && !(await dom(tv)).includes('직접 보여 드릴게요'));
-  check('휴대폰은 낸 뒤 완료 화면', await panel(a, 'now-sent') && await panel(b, 'now-sent'));
-  check('다른 사람 휴대폰에도 답이 안 감(화면·받은 상태 모두)', !(await dom(b)).includes(NOW_A) && !(await seen(b)).includes(NOW_A));
-  check('모두 공개하기 전에는 "전체 보기" 단추가 없음', !(await tv.$('#ctx [data-act="all-on"]')));
-  await shot(tv, '03-tv-now-hidden');
-  await shot(a, '03-phone-now-sent');
-  const idA = await G(tv, (n) => window.__talk.G.players.find((p) => p.name === n).id, A);
-  const idB = await G(tv, (n) => window.__talk.G.players.find((p) => p.name === n).id, B);
-  await tv.click(`.card[data-id="${idA}"]`);
-  check('닉네임 카드를 누르면 그 사람 답만 크게 공개', await until(async () => { const t = await reveal(tv); return t.includes(A) && t.includes(NOW_A); }) && !(await dom(tv)).includes('직접 보여 드릴게요'));
-  check('다른 사람 카드는 뒤집힌 채 그대로', (await cardSt(tv, idA)) === 'on' && (await cardSt(tv, idB)) === 'back');
-  check('공개된 사람 휴대폰에 "지금 내 차례" 안내', await until(async () => (await a.textContent('#spot')).includes('지금 내 차례')));
-  check('다른 휴대폰에는 지금 공개된 사람의 답만 보임', await until(async () => { const t = await b.textContent('#spot'); return t.includes(A) && t.includes(NOW_A); }));
-  await shot(tv, '04a-tv-now-reveal-1');
-  await shot(a, '04b-phone-now-myturn');
-  await shot(b, '04c-iphone-now-other');
-  await ctx(tv, 'spot-next');
-  check('"다음 사람" → 아직 안 깐 다음 사람만 공개', await until(() => G(tv, ([x, y]) => window.__talk.G.now.spot === y && window.__talk.G.now.said.includes(x), [idA, idB])) && await until(async () => { const t = await reveal(tv); return t.includes(B) && t.includes('직접 보여 드릴게요') && !t.includes(NOW_A); }));
-  check('앞사람 카드는 "공개됨" 표시로 남고 답은 다시 가려짐', (await cardSt(tv, idA)) === 'opened' && !(await dom(tv)).includes(NOW_A));
-  await shot(tv, '04d-tv-now-reveal-2');
-  await tv.click(`.card[data-id="${idA}"]`);
-  check('공개했던 카드를 다시 누르면 다시 볼 수 있음', await until(async () => (await reveal(tv)).includes(NOW_A)) && (await cardSt(tv, idB)) === 'opened');
-  check('모두 공개한 뒤에는 "전체 보기" 단추가 나옴', await tv.isVisible('#ctx [data-act="all-on"]'));
-  await ctx(tv, 'all-on');
-  check('전체 보기: 공개한 답을 한 화면에 모아 봄', await until(() => tv.evaluate(() => !!document.querySelector('.v-people.all'))) && await tvHas(tv, A, NOW_A, B, '직접 보여 드릴게요'));
-  await shot(tv, '04e-tv-now-all');
+  step('① 사주 · 나라는 사람은?');
+  await ctx(tv, 'stage');
+  check('TV: 사주 단계 안내 + 생년월일은 휴대폰 안에서만 계산한다는 안내', await tvHas(tv, '나라는 사람이 동물이라면?', '카드 0 / 2명', '휴대폰 안에서만 계산해요'));
+  check('휴대폰에 사주 입력 화면', await panel(a, 'saju-form') && await panel(b, 'saju-form'));
+  check('입력 칸: 양력/음력 · 생년월일 · 태어난 시간(모름 선택 가능)', await a.evaluate(() => { const t = document.querySelector('#sajuForm').innerText; return t.includes('양력') && t.includes('음력') && t.includes('시간을 알아요') && t.includes('모름') && document.querySelectorAll('#sajuForm select').length === 3; }));
+  check('휴대폰 안내: 이 휴대폰 안에서만 계산 · 재미로 보는 사주', await has(a, '이 휴대폰 안에서만', '재미로 보는 사주예요'));
+  await shot(a, '03-phone-saju-form');
+  await a.click('#sajuForm button.btn-primary');
+  check('빈칸으로 누르면 안내만 뜸', await has(a, '태어난 해·달·날을 모두 골라 주세요'));
+  // 크롬폰: 양력 1992-10-24 오전 5:30 → 임신년 경술월 계유일 을묘시(만세력 라이브러리 설명서의 예시와 같은 값)
+  await fillSaju(a, { cal: 'solar', y: 1992, m: 10, d: 24, h: 5, mi: 30 });
+  const ra = await text(a);
+  check('양력 1992-10-24 05:30 → 임신년 · 경술월 · 계유일 · 을묘시', ra.includes('임신년 · 경술월 · 계유일 · 을묘시'), (ra.match(/.*년 · .*월 · .*일 · .*/) || [''])[0]);
+  check('네 기둥이 한글로: 년주·월주·일주·시주', await a.evaluate(() => [...document.querySelectorAll('.pillar')].map((p) => p.querySelector('small').textContent + '=' + p.querySelector('b').textContent).join(' ') === '년주=임신년 월주=경술월 일주=계유일 시주=을묘시'));
+  check('오행 분포 막대: 나무 2 · 불 0 · 흙 1 · 쇠 3 · 물 2', await a.evaluate(() => [...document.querySelectorAll('.five-row')].map((r) => r.querySelector('b').textContent + r.querySelector('em').textContent).join(' ') === '나무2 불0 흙1 쇠3 물2'));
+  check('카드 3장: 동물 검은 닭 · 꽃 물망초 · 계절 가을(그림 포함)', await a.evaluate(() => { const c = [...document.querySelectorAll('.who-card')]; return c.length === 3 && c.every((x) => x.querySelector('svg')) && c.map((x) => x.querySelector('h3').textContent).join('|') === '검은 닭|물망초|가을'; }));
+  check('성격 한 줄 · 2027 덕담 · "재미로 보는 사주예요"', await a.evaluate(() => document.querySelector('.who-card.animal .who-text p:not(.who-tag):not(.who-why)').textContent.length > 8 && document.querySelector('.wish p').textContent.length > 8 && document.querySelector('.wish').innerText.includes('붉은 양의 해') && document.querySelector('.fun-note').textContent === '재미로 보는 사주예요'));
+  await shot(a, '04-phone-saju-result', { fullPage: true });
+  await shot(a, '04-phone-saju-result-top');
+  // 사과폰: 음력 + 윤달(2020년 윤4월 1일 = 양력 2020-05-23) → 다시 넣기 → 음력 1999-11-25(= 양력 2000-01-01), 시간 모름
+  await b.click('[data-act="sj-cal"][data-v="lunar"]');
+  await b.selectOption('select[data-draft="sj.y"]', '2020');
+  await b.selectOption('select[data-draft="sj.m"]', '3');
+  check('윤달이 없는 달에는 윤달 칸이 안 보임', !(await b.$('[data-act="sj-leap"]')));
+  await b.selectOption('select[data-draft="sj.m"]', '4');
+  check('윤달이 있는 달(2020년 4월)에만 윤달 칸이 보임', await b.isVisible('[data-act="sj-leap"]'));
+  await shot(b, '05-iphone-saju-lunar-leap');
+  await fillSaju(b, { cal: 'lunar', y: 2020, m: 4, leap: true, d: 1 });
+  check('음력 2020년 윤4월 1일 → 양력 2020년 5월 23일로 바꿔 계산', await has(b, '양력 2020년 5월 23일', '음력 윤4월 1일'));
+  await b.click('[data-act="sj-redo"]');
+  await fillSaju(b, { cal: 'lunar', y: 1999, m: 11, d: 25 });
+  const rb = await text(b);
+  check('음력 1999-11-25(양력 2000-01-01) · 시간 모름 → 기묘년 · 병자월 · 무오일 · 시 모름', rb.includes('양력 2000년 1월 1일') && rb.includes('기묘년 · 병자월 · 무오일 · 시 모름'), (rb.match(/.*년 · .*월 · .*일 · .*/) || [''])[0]);
+  check('시간을 모르면 시주 칸은 "모름", 오행은 여섯 글자로', await b.evaluate(() => document.querySelector('.pillar.unknown b').textContent === '모름' && document.querySelector('.five h2').textContent.includes('6글자')));
+  check('사과폰 카드: 노란 말 · 수국 · 겨울', await b.evaluate(() => [...document.querySelectorAll('.who-card h3')].map((x) => x.textContent).join('|') === '노란 말|수국|겨울'));
+  await shot(b, '05-iphone-saju-result-unknown-time', { fullPage: true });
+  await noHanja('사주 결과(휴대폰 두 대)', a, b);
 
-  step('② 오늘의 나 · 한 사람씩 공개 + TV 새로고침');
-  const TODAY_A = ['흐림 뒤 맑음', '일은 많은데 기분은 괜찮아서'];
-  const TODAY_B = ['밤편지', '요즘 자꾸 생각나는 사람이 있어서'];
-  const none = (text, words) => words.every((w) => !text.includes(w));
-  await tv.click('#steps [data-v="today"]');
-  check('휴대폰에 날씨/노래 고르기', await panel(a, 'today-form') && await panel(b, 'today-form'));
-  check('날씨 보기: 맑음·흐림·흐림 뒤 맑음·비·눈·천둥', await a.evaluate(() => { const t = document.querySelector('.weather').innerText; return ['맑음', '흐림', '흐림 뒤 맑음', '비', '눈', '천둥'].every((w) => t.includes(w)); }));
-  await shot(a, '05-phone-today-form');
-  await a.click('.w[data-v="clearing"]');
-  await a.fill('#whyInput', TODAY_A[1]);
-  await a.click('#todayForm button.btn-primary');
-  await b.click('[data-act="kind"][data-v="song"]');
-  await b.fill('#songInput', TODAY_B[0]);
-  await b.fill('#whyInput', TODAY_B[1]);
-  await shot(b, '05-iphone-today-song');
-  await b.click('#todayForm button.btn-primary');
-  check('TV: 제출 2 / 2명 · 닉네임 카드만 뒤집힌 채 보임', await tvHas(tv, A, B, '제출 2 / 2명') && await tv.evaluate(() => document.querySelectorAll('.card.back').length === 2));
-  check('TV 어디에도 고른 날씨·노래·이유가 없음', none(await dom(tv), [TODAY_A[1], ...TODAY_B]) && none(await tvText(tv), TODAY_A));
-  check('다른 사람 휴대폰에도 안 감', none(await seen(a), TODAY_B) && none(await seen(b), [TODAY_A[1], 'clearing']) && await panel(a, 'today-sent') && await panel(b, 'today-sent'));
-  check('모두 공개하기 전에는 "전체 보기" 단추가 없음', !(await tv.$('#ctx [data-act="all-on"]')));
-  await shot(tv, '06-tv-today-hidden');
-  await ctx(tv, 'spot-next');
-  check('"첫 사람 공개" → 첫 사람의 날씨와 이유만 크게', await until(async () => { const t = await reveal(tv); return t.includes(A) && TODAY_A.every((w) => t.includes(w)); }) && none(await dom(tv), TODAY_B));
-  check('다른 휴대폰에는 지금 공개된 사람의 답만 보임', await until(async () => { const t = await b.textContent('#spot'); return t.includes(A) && TODAY_A.every((w) => t.includes(w)); }) && none(await seen(a), TODAY_B));
-  await shot(tv, '07a-tv-today-reveal-1');
-  await shot(b, '07b-iphone-today-other');
-  // 한 명만 공개한 상태에서 TV를 새로고침해도 그대로여야 한다
-  const mid = await snap(tv);
-  await tv.reload();
-  await tv.waitForFunction(() => window.__talk && window.__talk.G.players.length === 2 && window.__talk.G.players.every((p) => p.connected), null, { timeout: 60000 });
-  check('TV 새로고침 뒤에도 공개 상태가 그대로(한 명 공개 · 한 명은 가려짐)', (await snap(tv)) === mid && await until(async () => { const t = await reveal(tv); return t.includes(A) && TODAY_A.every((w) => t.includes(w)); }) && (await cardSt(tv, idB)) === 'back' && none(await dom(tv), TODAY_B));
-  await shot(tv, '07c-tv-today-after-reload');
-  await tv.keyboard.press('ArrowRight');
-  check('→ 키 = 다음 사람: 다음 사람의 노래와 이유만', await until(async () => { const t = await reveal(tv); return t.includes(B) && TODAY_B.every((w) => t.includes(w)) && none(t, TODAY_A); }) && (await cardSt(tv, idA)) === 'opened');
-  check('새로고침 뒤에도 휴대폰에 차례 안내가 감', await until(async () => (await b.textContent('#spot')).includes('지금 내 차례')) && await until(async () => (await a.textContent('#spot')).includes(TODAY_B[0])));
-  await shot(tv, '07d-tv-today-reveal-2');
-  await ctx(tv, 'spot-off');
-  check('"공개 닫기" → 닉네임 카드 화면(둘 다 공개됨 표시, 답은 가려짐)', await until(async () => (await cardSt(tv, idA)) === 'opened' && (await cardSt(tv, idB)) === 'opened') && none(await dom(tv), [TODAY_A[1], ...TODAY_B]));
-  await shot(tv, '07e-tv-today-all-opened');
+  check('TV: 카드 2 / 2명(아직 뒤집힌 카드)', await tvHas(tv, '카드 2 / 2명') && await tv.evaluate(() => document.querySelectorAll('.dex-back.on').length === 2));
+  const cards = await G(tv, () => JSON.stringify(window.__plan.G.saju.cards));
+  check('TV가 받은 것은 카드 번호뿐: 일주 번호(p)와 계절(s)', cards === JSON.stringify({ [idA]: { p: 9, s: 2 }, [idB]: { p: 54, s: 3 } }), cards);
+  const tvAll = await tv.evaluate(() => JSON.stringify(window.__plan.G) + JSON.stringify(localStorage) + document.documentElement.outerHTML);
+  check('TV(상태·저장소·화면)에 생년월일·시간이 없음', !/1992|1999년|2000년|임신|경술|기묘|병자|을묘|오전 5시/.test(tvAll));
+  const sent = await a.evaluate(() => window.__sent.join('\n'));
+  check('휴대폰이 보낸 것 전체에 생년월일·시간·사주 기둥이 없음(카드만 보냄)', sent.includes('"t":"card"') && sent.includes('"p":9') && !/1992|"y"|"m":10|"d":24|"h":5|임신|경술|을묘|sj\./.test(sent), `${sent.length}자`);
+  check('휴대폰: TV에 카드를 올렸다는 안내', await has(a, 'TV 도감에 내 동물·꽃·계절 카드를 올렸어요') && await has(b, 'TV 도감에 내 동물·꽃·계절 카드를 올렸어요'));
+  await shot(tv, '06-tv-saju-wait');
+  await ctx(tv, 'dex-open');
+  check('도감: 동물 이름 + 그림 카드 2장, 닉네임은 안 보임', await tvHas(tv, '검은 닭', '노란 말', '누구일까요?') && await tv.evaluate(() => document.querySelectorAll('.card.dex .dex-art svg').length === 2)
+    && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
+  check('도감 카드에 꽃·계절도 함께', await tvHas(tv, '물망초', '가을', '수국', '겨울'));
+  await shot(tv, '07-tv-dex-anonymous');
+  await tv.click(`.card.dex[data-id="${idA}"]`);
+  check('카드를 누르면 그 카드의 주인만 공개', await until(() => tv.evaluate(([i, j, x, y]) => { const c = document.querySelector(`.card.dex[data-id="${i}"]`); const o = document.querySelector(`.card.dex[data-id="${j}"]`); return c.classList.contains('shown') && c.innerText.includes(x) && !o.classList.contains('shown') && !o.innerText.includes(y); }, [idA, idB, A, B])));
+  check('공개된 사람 휴대폰에 안내', await has(a, '내 카드의 주인이 공개됐어요'));
+  await shot(tv, '08-tv-dex-owner');
+  await ctx(tv, 'dex-all');
+  check('"주인 모두 공개" → 둘 다 공개', await until(() => tv.evaluate(() => document.querySelectorAll('.card.dex.shown').length === 2)) && await tvHas(tv, A, B));
+  await noHanja('도감(TV)', tv);
 
-  step('③ 상황 질문');
-  await tv.click('#steps [data-v="q"]');
-  check('기본 질문 7개', (await tv.$$('.q-row')).length === 7 && await tvHas(tv, '갑자기 평일 하루 휴가가 생겼다', '지금 당장 그만둘 수 있다면'));
-  await shot(tv, '08-tv-q-list');
-  await tv.click('.q-row >> nth=1');
-  check('질문이 TV와 휴대폰에 뜸', await tvHas(tv, '친구가 약속 1시간 전에 취소했다') && await panel(a, 'q-form') && await panel(b, 'q-form') && (await b.textContent('#panel')).includes('친구가 약속 1시간 전에 취소했다'));
-  await a.fill('#qInput', '사실 조금 좋다. 집에 있고 싶었음');
-  await a.click('#qForm button');
-  check('TV: 답한 사람 수만 보이고 답 내용은 안 보임', await tvHas(tv, '답변 1 / 2명') && !(await tvText(tv)).includes('사실 조금 좋다'));
-  // 사과폰은 답을 적다 만 상태로 둔다(즉석 논쟁이 떴다 닫힌 뒤에도 남아 있어야 한다)
-  await b.fill('#qInput', '서운하지만 티는 안 냄');
-  await shot(tv, '09-tv-q-collect');
-
-  step('⚡ 즉석 논쟁 · 투표형(저장 목록에서)');
-  await tv.click('#debateBtn');
-  check('논쟁 만들기 창: 직접 입력 칸 + 형식 선택 + 저장 목록 5개', await tv.isVisible('#cpForm input[name="text"]') && await tv.isVisible('#cpType') && (await tv.$$('.cp-row')).length === 5);
-  await shot(tv, '10-tv-debate-composer');
-  await tv.click('.cp-row >> nth=0 >> [data-act="cp-go"]');
-  check('두 휴대폰에 바로 투표 화면(하던 화면 위로)', await over(a, 'debate-vote') && await over(b, 'debate-vote') && (await b.textContent('#over')).includes('친구 결혼식 축의금'));
-  await shot(b, '11-iphone-debate-vote');
-  await a.click('.vote-opt[data-i="0"]');
-  await b.click('.vote-opt[data-i="1"]');
-  check('TV: 실시간 표 수(누가·어디에는 아직 안 보임)', await tvHas(tv, '투표 2 / 2명') && !(await tvText(tv)).includes('1표'));
-  await shot(tv, '11-tv-debate-vote-live');
-  await b.click('.vote-opt[data-i="0"]');
-  check('공개 전에는 다시 고를 수 있음', await until(() => G(tv, (id) => window.__talk.G.debate.votes[id] === 0, idB)));
-  await b.click('.vote-opt[data-i="1"]');
-  await until(() => G(tv, (id) => window.__talk.G.debate.votes[id] === 1, idB));
-  await ctx(tv, 'db-reveal');
-  check('결과 공개 → 막대 결과(5만 원 1표 · 10만 원 1표)', await until(() => tv.evaluate(() => document.querySelectorAll('.vs-side .bar').length === 2)) && await tvHas(tv, '5만 원', '10만 원', '50%'));
-  check('휴대폰에도 결과', await over(a, 'debate-vote-revealed') && await over(b, 'debate-vote-revealed'));
-  await shot(tv, '12-tv-debate-vote-result');
-  await shot(a, '12-phone-debate-result');
-  await ctx(tv, 'db-close');
-  check('논쟁 닫기 → 휴대폰은 하던 화면(상황 질문)으로', await noOver(a) && await noOver(b) && await a.isVisible('#panel[data-view="q-sent"]') && await b.isVisible('#panel[data-view="q-form"]'));
-  check('사과폰: 적다 만 답이 그대로 남아 있음', (await b.inputValue('#qInput')) === '서운하지만 티는 안 냄', await b.inputValue('#qInput'));
-  await shot(b, '13-iphone-back-with-draft');
-  check('TV도 상황 질문 화면으로 돌아옴(답 1개 그대로)', await tvHas(tv, '친구가 약속 1시간 전에 취소했다', '답변 1 / 2명'));
-
-  step('③ 상황 질문 · 답 공개 → 주인 공개');
-  await b.click('#qForm button');
-  await tvHas(tv, '답변 2 / 2명');
-  await ctx(tv, 'q-open');
-  check('답을 닉네임 없이 모두 보여 줌', await tvHas(tv, '사실 조금 좋다. 집에 있고 싶었음', '서운하지만 티는 안 냄', '누구 답일까요?') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
-  check('휴대폰: 공개 안내', await panel(a, 'q-open') && await panel(b, 'q-open'));
-  await shot(tv, '14-tv-q-open-hidden');
+  step('② 2026 돌아보기 · 10문항 적기 → 골라서 익명 공개');
+  await tv.click('#steps [data-v="y26"]');
+  check('휴대폰에 10문항 입력 화면', await panel(a, 'y26') && await panel(b, 'y26') && await a.evaluate(() => document.querySelectorAll('.qa-item textarea').length === 10));
+  check('휴대폰 문구: 빈칸이어도 괜찮아요', await has(a, '2026 돌아보기', '빈칸이어도 괜찮아요', '작년에 제일 잘한 소비', '2026년을 한 단어로 하면?'));
+  check('TV 문항 목록: 10문항 중 1~5번만 공개 대상으로 체크', await tv.evaluate(() => [...document.querySelectorAll('.qa-row .qa-check')].map((c) => (c.classList.contains('on') ? 1 : 0)).join('') === '1111100') === false
+    && await tv.evaluate(() => [...document.querySelectorAll('.qa-row .qa-check')].map((c) => (c.classList.contains('on') ? 1 : 0)).join('') === '1111100000'));
+  await shot(a, '09-phone-qa-empty');
+  const A1 = '건조기';
+  const A2 = '혼자 온천 여행';
+  const A7 = '김치찌개';
+  const B1 = '러닝화';
+  const B3 = '일단 해 보자';
+  await a.fill('#qa-0', A1);
+  await a.fill('#qa-1', A2);
+  await a.fill('#qa-6', A7);
+  await b.fill('#qa-0', B1);
+  await b.fill('#qa-2', B3);
+  check('적는 대로 저절로 TV에 모임(누르는 단추 없이)', await until(() => G(tv, ([i, j]) => { const d = window.__plan.G.y26.answers; const q = window.__plan.qsOf('y26'); return d[q[0].id] && d[q[0].id][i] === '건조기' && d[q[0].id][j] === '러닝화' && d[q[6].id] && d[q[6].id][i] === '김치찌개' && d[q[2].id][j] === '일단 해 보자'; }, [idA, idB]), 20000));
+  check('TV 목록에는 답 개수만 보이고 답 내용은 없음', await tvHas(tv, '답 2', '답 1') && !(await dom(tv)).includes(A1) && !(await dom(tv)).includes(B1));
+  check('다른 사람 휴대폰에도 답이 안 감', !(await dom(b)).includes(A1) && !(await b.evaluate(() => JSON.stringify(window.__play.S))).includes(A1));
+  await a.click('#qaDoneBtn');
+  check('"다 적었어요" → TV에 1 / 2명 다 적음', await tvHas(tv, '1 / 2명 다 적음', '✓ 다 적음') && await has(a, '다 적었어요!'));
+  await shot(a, '10-phone-qa-filled');
+  await shot(tv, '11-tv-qa-list');
+  // 공개 대상 고르기: 2번은 건너뛰고 7번을 넣는다
+  await tv.click('.qa-row >> nth=1 >> .qa-check');
+  await tv.click('.qa-row >> nth=6 >> .qa-check');
+  check('체크를 눌러 공개 대상을 바꿈(2번 건너뛰기 · 7번 넣기)', await until(() => tv.evaluate(() => [...document.querySelectorAll('.qa-row .qa-check')].map((c) => (c.classList.contains('on') ? 1 : 0)).join('') === '1011101000')) && await tvHas(tv, '체크한 5문항'));
+  await ctx(tv, 'qa-open');
+  check('"첫 문항 공개" → 1번 문항과 모두의 답이 닉네임 없이 뜸', await tvHas(tv, '작년에 제일 잘한 소비', A1, B1, '누구 답일까요?') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y) && document.querySelectorAll('.card.ans').length === 2 && !document.querySelector('.card.ans .face'); }, [A, B]));
+  await shot(tv, '12-tv-qa-anonymous');
+  check('휴대폰: 지금 TV에서 보는 문항 안내 + 그 답은 잠김', await has(a, '지금 TV에서 함께 보는 문항', '이 답은 이제 고칠 수 없어요') && await a.evaluate(() => document.querySelector('#qa-0').readOnly && !document.querySelector('#qa-1').readOnly));
+  await shot(a, '12-phone-qa-on-tv');
   await tv.click(`.card.ans[data-id="${idB}"]`);
-  check('카드를 누르면 그 답의 주인만 공개', await until(() => tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return t.includes(y) && !t.includes(x); }, [A, B])));
-  await shot(tv, '15-tv-q-open-one');
-  await ctx(tv, 'q-all');
-  check('주인 모두 공개', await tvHas(tv, A, B));
+  check('답 카드를 누르면 그 답의 주인만 공개', await until(() => tv.evaluate(([i, j, y]) => { const c = document.querySelector(`.card.ans[data-id="${j}"]`); const o = document.querySelector(`.card.ans[data-id="${i}"]`); return c.classList.contains('shown') && c.innerText.includes(y) && !o.classList.contains('shown'); }, [idA, idB, B])));
+  await shot(tv, '13-tv-qa-owner');
+  await tv.click(`.card.ans[data-id="${idB}"]`);
+  check('다시 누르면 주인을 다시 숨김', await until(() => tv.evaluate((j) => !document.querySelector(`.card.ans[data-id="${j}"]`).classList.contains('shown'), idB)));
+  await ctx(tv, 'qa-all');
+  check('"주인 모두 공개"', await until(() => tv.evaluate(() => document.querySelectorAll('.card.ans.shown').length === 2)) && await tvHas(tv, A, B));
+  await tv.keyboard.press('ArrowRight');
+  check('→ 키 = 다음 공개 대상(건너뛴 2번은 지나가고 3번)', await tvHas(tv, '작년에 가장 많이 한 말', B3, '답 1개', '빈칸 1명') && !(await tvText(tv)).includes(A2));
+  check('이미 TV에 뜬 문항인데 아직 안 적은 사람에게는 "지금 적어도 돼요" 안내', await a.evaluate(() => !document.querySelector('#qa-2').closest('.qa-item').querySelector('.qa-late').hidden && document.querySelector('#qa-0').closest('.qa-item').querySelector('.qa-late').hidden));
+  await a.fill('#qa-2', '오히려 좋');
+  await sleep(2000);
+  check('TV에 뜬 문항은 적는 도중에는 올라가지 않음(반쯤 적은 답이 굳지 않게)', !(await tvText(tv)).includes('오히려 좋'));
+  await a.fill('#qa-2', '오히려 좋아');
+  await a.press('#qa-2', 'Enter'); // 키보드의 ‘완료’
+  check('다 적고 칸을 떠나면 늦게 적은 답도 카드로 올라옴', await tvHas(tv, '오히려 좋아', '답 2개'));
+  check('올라간 뒤에는 휴대폰에서 고칠 수 없음', await until(() => a.evaluate(() => document.querySelector('#qa-2').readOnly && document.querySelector('#qa-2').value === '오히려 좋아')));
+  await ctx(tv, 'qa-open');
+  check('"다음 문항" → 4번(답이 없으면 빈 안내)', await tvHas(tv, '작년의 나를 표현할 수 있는 노래', '아직 이 문항에 적힌 답이 없어요'));
+  await noHanja('돌아보기(TV·휴대폰)', tv, a, b);
 
-  step('⚡ 즉석 논쟁 · 답변형(그 자리에서 입력)');
-  await tv.click('#debateBtn');
-  await tv.fill('#cpForm input[name="text"]', '깻잎 논쟁, 떼어 줘도 된다?');
-  await tv.click('#cpType [data-v="text"]');
-  check('형식을 바꿔도 적은 질문이 남음', (await tv.inputValue('#cpForm input[name="text"]')) === '깻잎 논쟁, 떼어 줘도 된다?');
-  await tv.click('#cpForm button.btn-primary');
-  check('두 휴대폰에 한 줄 의견 입력 화면', await over(a, 'debate-text') && await over(b, 'debate-text') && (await a.textContent('#over')).includes('깻잎 논쟁'));
-  await a.fill('#sayInput', '젓가락으로 눌러 주는 건 매너');
-  await a.click('#sayForm button');
-  await b.fill('#sayInput', '내 연인이면 싫다');
-  await shot(b, '16-iphone-debate-text');
-  await b.click('#sayForm button');
-  check('TV: 의견 수만 실시간', await tvHas(tv, '의견 2 / 2명') && !(await tvText(tv)).includes('젓가락'));
-  await ctx(tv, 'db-reveal');
-  check('의견 공개 → 닉네임 없이 모아서 표시', await tvHas(tv, '젓가락으로 눌러 주는 건 매너', '내 연인이면 싫다') && await tv.evaluate(([x, y]) => { const t = document.querySelector('#dynView').innerText; return !t.includes(x) && !t.includes(y); }, [A, B]));
-  await shot(tv, '17-tv-debate-text-result');
-  await ctx(tv, 'db-close');
-  check('논쟁 닫기 → 휴대폰·TV 모두 상황 질문 화면으로(공개한 주인도 그대로)', await noOver(a) && await noOver(b) && await a.isVisible('#panel[data-view="q-open"]') && await tvHas(tv, A, B, '사실 조금 좋다'));
+  step('TV 화면 새로고침');
+  const before = await snap(tv);
+  await tv.reload();
+  await tv.waitForFunction(() => window.__plan && window.__plan.G.players.length === 2 && window.__plan.G.players.every((p) => p.connected), null, { timeout: 60000 });
+  const after = await snap(tv);
+  check('방 코드·단계·참가자·카드·답·공개한 주인이 그대로', after === before, `방 ${JSON.parse(after).code} · 단계 ${JSON.parse(after).stage}`);
+  check('공개 대상 체크도 그대로(2번 건너뛰기 · 7번 넣기)', await G(tv, () => window.__plan.qsOf('y26').map((q) => (q.show ? 1 : 0)).join('') === '1011101000'));
+  await sleep(1500);
+  check('크롬폰 저절로 다시 붙음(직접 연결)', (await via(a)) === 'direct', await via(a));
+  check('사과폰 저절로 다시 붙음(예비 통로)', (await via(b)) === 'relay', await via(b));
+  check('두 휴대폰 모두 끊김 안내 없이 같은 화면', await a.evaluate(() => document.querySelector('#net').hidden) && await b.evaluate(() => document.querySelector('#net').hidden) && await a.isVisible('#panel[data-view="y26"]') && await b.isVisible('#panel[data-view="y26"]'));
+  await ctx(tv, 'qa-back');
+  check('문항 목록: 본 문항 3개에 ✓', await until(async () => (await tv.$$('.qa-row.done')).length === 3));
+  await ctx(tv, 'qa-open');
+  check('"다음 문항 공개" → 아직 안 본 공개 대상(5번)', await tvHas(tv, '작년에 가장 크게 웃었던 순간'));
+  await ctx(tv, 'qa-open');
+  check('그다음은 새로 체크한 7번', await tvHas(tv, '작년에 제일 자주 먹은 음식', A7));
+  check('공개 대상을 다 보면 "문항 목록으로"만 남음', (await tv.$$('#ctx [data-act="qa-open"]')).length === 0);
+  // 휴대폰에서 내 사주 카드 다시 보기
+  await a.click('[data-act="sj-show"]');
+  check('문항 단계에서도 휴대폰에서 내 사주 카드를 다시 볼 수 있음', await panel(a, 'saju-result') && await has(a, '임신년 · 경술월 · 계유일 · 을묘시', '검은 닭'));
+  await a.click('[data-act="sj-back"]');
+  check('돌아가면 적던 답이 그대로', await panel(a, 'y26') && (await a.inputValue('#qa-0')) === A1 && (await a.inputValue('#qa-6')) === A7);
 
-  step('next? · 2차 안내와 참여 투표');
+  step('③ 2027 계획');
+  await ctx(tv, 'qa-back');
+  await ctx(tv, 'stage');
+  check('"다음 단계" → ③ 2027 계획, 휴대폰에 계획 10문항', await panel(a, 'y27') && await panel(b, 'y27') && await has(a, '2027 계획', '거창한 계획 말고, 작은 것 하나씩', '올해 꼭 해 보고 싶은 작은 일 하나', '2027년을 한 단어로 정한다면?'));
+  check('TV 문구: 거창한 계획 말고, 작은 것 하나씩 · 빈칸이어도 괜찮아요', await tvHas(tv, '거창한 계획 말고, 작은 것 하나씩', '빈칸이어도 괜찮아요', '체크한 5문항'));
+  await a.fill('#qa-0', '동네 한 바퀴 달리기');
+  await b.fill('#qa-0', '화분 하나 키우기');
+  await shot(a, '14-phone-y27');
+  check('계획 답도 TV에 모임', await tvHas(tv, '답 2'));
+  await ctx(tv, 'qa-open');
+  check('계획 1번 익명 공개', await tvHas(tv, '올해 꼭 해 보고 싶은 작은 일 하나', '동네 한 바퀴 달리기', '화분 하나 키우기') && !(await tvText(tv)).includes(A));
+  await shot(tv, '15-tv-y27-anonymous');
+  check('돌아보기 답은 그대로 남아 있음', await G(tv, () => Object.keys(window.__plan.G.y26.answers).length >= 3));
+
+  step('🛠 단계 순서 · 문항 편집');
+  await tv.click('[data-act="ed-open"]');
+  await tv.click('#edTabs [data-v="order"]');
+  await tv.click('.ed-row:not(.fixed) >> nth=0 >> [data-act="ed-omove"][data-d="1"]');
+  check('단계 순서를 바꾸면 TV 위쪽 단추가 따라 바뀜(입장 → 돌아보기 → 사주 → 계획)', await until(async () => (await steps(tv)) === '입장 | ① 돌아보기 | ② 사주 | ③ 계획'), await steps(tv));
+  await shot(tv, '16-tv-editor-order');
+  await tv.click('[data-act="ed-default"]');
+  check('"처음 순서로" → 입장 → 사주 → 돌아보기 → 계획', await until(async () => (await steps(tv)) === '입장 | ① 사주 | ② 돌아보기 | ③ 계획'), await steps(tv));
+  await tv.click('#edTabs [data-v="y27"]');
+  await tv.fill('#edForm input[name="text"]', '올해 꼭 만나고 싶은 사람');
+  await tv.click('#edForm button.btn-primary');
+  check('문항 추가(11개)', await until(async () => (await tvText(tv, '#edBody')).includes('올해 꼭 만나고 싶은 사람')) && (await tv.$$('.ed-row')).length === 11);
+  await tv.click('.ed-row >> nth=10 >> [data-act="ed-edit"]');
+  await tv.fill('#edForm input[name="text"]', '올해 꼭 다시 만나고 싶은 사람');
+  await tv.click('#edForm button.btn-primary');
+  check('문항 수정', await until(async () => (await tvText(tv, '#edBody')).includes('올해 꼭 다시 만나고 싶은 사람')));
+  await tv.click('.ed-row >> nth=9 >> [data-act="ed-show"]');
+  check('편집 창에서도 공개 대상 체크를 바꿀 수 있음', await until(() => G(tv, () => window.__plan.qsOf('y27')[9].show === true)));
+  await shot(tv, '17-tv-editor-questions');
+  await tv.click('.ed-row >> nth=8 >> [data-act="ed-del"]');
+  check('문항 삭제(10개)', await until(async () => (await tv.$$('.ed-row')).length === 10) && !(await tvText(tv, '#edBody')).includes('올해 연말에 듣고 싶은 말'));
+  await tv.click('[data-act="ed-close"]');
+  check('고친 문항이 휴대폰에 바로 보이고, 적던 답은 그대로', await has(a, '올해 꼭 다시 만나고 싶은 사람') && !(await text(a)).includes('올해 연말에 듣고 싶은 말') && (await a.inputValue('#qa-0')) === '동네 한 바퀴 달리기');
+
+  step('next? 2차 참여 투표');
   await tv.click('#nextBtn');
-  const info = await tvText(tv, '#nxBody');
-  check('2차 안내 글(그대로)', ['🍻 2차 안내', '원하는 분만 참여해요!', '2차는 게임 없이, 도란도란 이야기 나누는 시간이에요.', '지금 이 공간, 한켠에서 그대로', '2시간', '1인 5,000원', '먹고 싶은 걸 시켜서 n분의 1', '각자 준비'].every((w) => info.includes(w)));
-  await shot(tv, '18-tv-next-info');
+  check('2차 안내 창이 열림', await tv.isVisible('#next2') && (await tvText(tv, '#nxBody')).includes('투표 시작'));
   await tv.click('[data-act="next-vote"]');
-  check('투표 시작 → 두 휴대폰에 "2차 참여하시겠어요?"', await over(a, 'next') && await over(b, 'next') && (await b.textContent('#over')).includes('2차 참여하시겠어요?') && (await b.textContent('#over')).includes('참여할게요 🙋') && (await b.textContent('#over')).includes('오늘은 여기까지 👋'));
-  check('투표 중에는 즉석 논쟁 단추가 잠김(겹치지 않게)', await tv.isDisabled('#debateBtn'));
-  await shot(b, '19-iphone-next-vote');
+  check('투표를 열면 두 휴대폰에 참여 화면', await over(a, 'next') && await over(b, 'next'));
+  await shot(a, '18-phone-next');
   await a.click('.next-choice.yes');
   await b.click('.next-choice.no');
   await tv.click('[data-act="next-view"]');
-  check('결과 보기: 참여 1 · 불참 1 (닉네임과 함께, 실시간)', await until(() => tv.evaluate(([x, y]) => document.querySelector('.nx-col.yes').innerText.includes(x) && document.querySelector('.nx-col.no').innerText.includes(y), [A, B])));
-  await b.click('.next-choice.yes'); // 다시 고르기
-  check('다시 고르면 결과가 바로 바뀜(참여 2 · 불참 0)', await until(() => tv.evaluate(([x, y]) => { const t = document.querySelector('.nx-col.yes').innerText; return t.includes(x) && t.includes(y) && document.querySelector('.nx-col.no .nx-n b').textContent === '0'; }, [A, B])));
-  await shot(tv, '20-tv-next-result');
-  await shot(b, '20-iphone-next-picked');
+  check('결과: 참여 1명 · 불참 1명', await until(() => G(tv, ([x, y]) => { const t = window.__plan.nextTally(); return t.yes.length === 1 && t.yes[0].name === x && t.no.length === 1 && t.no[0].name === y; }, [A, B])));
+  await shot(tv, '18-tv-next-result');
   await tv.click('[data-act="next-vote"]');
-  check('투표 마감 → 휴대폰은 하던 화면으로', await noOver(a) && await noOver(b) && await b.isVisible('#panel[data-view="q-open"]'));
-  check('마감 뒤 즉석 논쟁 단추가 다시 열림', !(await tv.isDisabled('#debateBtn')));
+  check('마감하면 휴대폰은 하던 화면으로(적던 답 그대로)', await noOver(a) && await noOver(b) && (await a.inputValue('#qa-0')) === '동네 한 바퀴 달리기');
   await tv.keyboard.press('Escape');
   check('Esc로 2차 창 닫힘', !(await tv.isVisible('#next2')));
+  await noHanja('계획·편집·2차 안내(TV·휴대폰)', tv, a, b);
 
   step('📝 설문 QR');
   await tv.click('#surveyBtn');
   check('창이 열리고 QR 그림·주소가 보임', await until(() => tv.evaluate((url) => { const i = document.querySelector('.sq-img'); return !document.querySelector('#surveyQr').hidden && i.complete && i.naturalWidth > 0 && document.querySelector('.sq-url').textContent === url; }, SURVEY_URL)));
-  await shot(tv, '21-tv-survey-qr');
-  // 실제로 서비스되는 QR 그림을 받아서, 그리고 TV 화면 캡처에서도 해독해 본다
+  await shot(tv, '19-tv-survey-qr');
   const png = Buffer.from(await tv.evaluate(async () => { const r = await fetch(document.querySelector('.sq-img').src, { cache: 'no-store' }); return [...new Uint8Array(await r.arrayBuffer())]; }));
   const qrFile = path.join(OUT, 'served-survey-qr.png');
   fs.writeFileSync(qrFile, png);
@@ -264,73 +304,23 @@ try {
   const decode = (f) => execFileSync('python3', ['-c', 'import cv2,sys; print(cv2.QRCodeDetector().detectAndDecode(cv2.imread(sys.argv[1]))[0])', f]).toString().trim();
   const d1 = decode(qrFile);
   const d2 = decode(shotFile);
-  check('서비스되는 QR 그림을 해독하면 새 설문 주소', d1 === SURVEY_URL, d1);
-  check('TV 화면 캡처에서 해독해도 새 설문 주소', d2 === SURVEY_URL, d2);
+  check('서비스되는 QR 그림을 해독하면 설문 주소', d1 === SURVEY_URL, d1);
+  check('TV 화면 캡처에서 해독해도 설문 주소', d2 === SURVEY_URL, d2);
   await tv.keyboard.press('Escape');
-  check('Esc로 닫히고 진행은 그대로', !(await tv.isVisible('#surveyQr')) && await G(tv, () => window.__talk.G.stage === 'q' && window.__talk.G.q.cur.open));
-
-  step('🛠 질문·논쟁 편집');
-  await tv.click('[data-act="ed-open"]');
-  await tv.fill('#edForm input[name="text"]', '갑자기 100만 원이 생겼다. 제일 먼저 하는 건?');
-  await tv.click('#edForm button.btn-primary');
-  check('상황 질문 추가', await until(async () => (await tvText(tv, '#edBody')).includes('갑자기 100만 원이 생겼다')) && (await tv.$$('.ed-row')).length === 8);
-  await tv.click('.ed-row >> nth=7 >> [data-act="ed-edit"]');
-  await tv.fill('#edForm input[name="text"]', '갑자기 천만 원이 생겼다. 제일 먼저 하는 건?');
-  await tv.click('#edForm button.btn-primary');
-  check('상황 질문 수정', await until(async () => { const t = await tvText(tv, '#edBody'); return t.includes('갑자기 천만 원이 생겼다') && !t.includes('100만 원'); }));
-  await tv.click('#edTabs [data-v="d"]');
-  await tv.fill('#edForm input[name="text"]', '민트초코');
-  await tv.fill('#edForm input[name="a"]', '좋아');
-  await tv.fill('#edForm input[name="b"]', '치약 맛');
-  await tv.click('#edForm button.btn-primary');
-  check('즉석 논쟁 추가(투표형)', await until(async () => (await tvText(tv, '#edBody')).includes('민트초코')) && (await tv.$$('.ed-row')).length === 6);
-  await shot(tv, '22-tv-editor');
-  await tv.click('.ed-row >> nth=5 >> [data-act="ed-del"]');
-  check('즉석 논쟁 삭제', await until(async () => (await tv.$$('.ed-row')).length === 5));
-  await tv.click('[data-act="ed-close"]');
-
-  step('TV 화면 새로고침');
-  const before = await snap(tv);
-  await tv.reload();
-  await tv.waitForFunction(() => window.__talk && window.__talk.G.players.length === 2 && window.__talk.G.players.every((p) => p.connected), null, { timeout: 60000 });
-  const after = await snap(tv);
-  check('방 코드·단계·참가자·카드·답·공개한 주인·2차 투표가 그대로', after === before, `방 ${JSON.parse(after).code} · 단계 ${JSON.parse(after).stage}`);
-  check('TV 화면도 같은 곳(답 공개 화면)', await tvHas(tv, '사실 조금 좋다', '서운하지만 티는 안 냄', A, B));
-  await sleep(1500);
-  check('크롬폰 저절로 다시 붙음(직접 연결)', (await via(a)) === 'direct', await via(a));
-  check('사과폰 저절로 다시 붙음(예비 통로)', (await via(b)) === 'relay', await via(b));
-  check('두 휴대폰 모두 끊김 안내 없이 같은 화면', await a.evaluate(() => document.querySelector('#net').hidden) && await b.evaluate(() => document.querySelector('#net').hidden) && await a.isVisible('#panel[data-view="q-open"]') && await b.isVisible('#panel[data-view="q-open"]'));
-  await shot(tv, '23-tv-after-reload');
-  await ctx(tv, 'q-done');
-  check('고친 질문 목록도 새로고침 뒤 그대로(8개, 한 질문은 ✓)', await until(async () => (await tv.$$('.q-row')).length === 8) && await tvHas(tv, '갑자기 천만 원이 생겼다') && (await tv.$$('.q-row.done')).length === 1);
-  await tv.click('#steps [data-v="now"]');
-  check('① 요즘의 나로 돌아가도 전체 보기가 그대로', await tvHas(tv, A, '주말마다 가는 동네 카페', B, '직접 보여 드릴게요'));
-  // 새로고침 뒤에도 두 휴대폰이 보내는 것이 도착하는지: 즉석 논쟁(직접 입력 투표형)을 한 번 더
-  await tv.click('#debateBtn');
-  await tv.fill('#cpForm input[name="text"]', '여행은');
-  await tv.fill('#cpForm input[name="a"]', '계획형');
-  await tv.fill('#cpForm input[name="b"]', '즉흥형');
-  await tv.click('#cpForm button.btn-primary');
-  check('새로고침 뒤 즉석 논쟁(직접 입력 투표형)이 두 휴대폰에 뜸', await over(a, 'debate-vote') && await over(b, 'debate-vote'));
-  await a.click('.vote-opt[data-i="1"]');
-  await b.click('.vote-opt[data-i="1"]');
-  check('새로고침 뒤에도 두 휴대폰의 표가 TV에 도착', await tvHas(tv, '투표 2 / 2명'));
-  await ctx(tv, 'db-reveal');
-  check('결과: 즉흥형 2표 100%', await tvHas(tv, '즉흥형', '100%'));
-  await shot(tv, '24-tv-after-reload-debate');
-  await ctx(tv, 'db-close');
-  check('닫으면 휴대폰은 ① 요즘의 나 화면으로', await noOver(a) && await noOver(b) && await a.isVisible('#panel[data-view="now-sent"]'));
+  check('Esc로 닫히고 진행은 그대로', !(await tv.isVisible('#surveyQr')) && await G(tv, () => window.__plan.G.stage === 'y27' && !!window.__plan.G.y27.cur));
 
   step('🔄 전체 리셋');
   await tv.click('#steps [data-v="lobby"]');
   await tv.click('[data-act="reset"]');
-  await shot(tv, '25-tv-reset-confirm');
+  await shot(tv, '20-tv-reset-confirm');
   await tv.click('#cfYes');
-  check('참가자·내용이 비워지고 방 코드는 그대로', await until(() => G(tv, (c) => { const g = window.__talk.G; return g.code === c && !g.players.length && !Object.keys(g.now.cards).length && !g.q.cur; }, code)));
+  check('참가자·카드·답이 비워지고 방 코드는 그대로', await until(() => G(tv, (c) => { const g = window.__plan.G; return g.code === c && !g.players.length && !Object.keys(g.saju.cards).length && !Object.keys(g.y26.answers).length && !Object.keys(g.y27.answers).length; }, code)));
   check('휴대폰은 닉네임 적는 첫 화면으로(닉네임은 미리 채워짐)', await until(async () => (await a.isVisible('#nameInput')) && (await b.isVisible('#nameInput')), 30000) && (await a.inputValue('#nameInput')) === A);
   await a.click('#nameForm button');
   check('리셋 뒤 다시 입장', await until(async () => (await tvText(tv, '#lobbyPeople')).includes(A), 30000));
-  check('질문·논쟁 목록은 리셋해도 남음', await G(tv, () => window.__talk.qs().length === 8));
+  check('고친 문항·공개 대상은 리셋해도 남음', await G(tv, () => window.__plan.qsOf('y27').length === 10 && window.__plan.qsOf('y27').some((q) => q.text === '올해 꼭 다시 만나고 싶은 사람') && window.__plan.qsOf('y26').map((q) => (q.show ? 1 : 0)).join('') === '1011101000'));
+  await ctx(tv, 'stage');
+  check('리셋 뒤 휴대폰의 생년월일·답은 지워져 있음(사주 입력부터 다시)', await panel(a, 'saju-form') && await a.evaluate(() => [...document.querySelectorAll('#sajuForm select')].every((s) => s.value === '')));
   check('사과폰 화면 오류 없음', errors.length === 0, errors.join(' | '));
 } catch (e) {
   await wk.close();

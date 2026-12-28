@@ -1,8 +1,8 @@
 // TV(호스트)와 휴대폰(참가자)이 함께 쓰는 도구 모음
 
 export const CONFIG = Object.assign(
-  { prefix: 'hankyeon-talk-', maxPlayers: 8, peer: null, adminPassword: '' },
-  window.TALK_CONFIG || {},
+  { prefix: 'hankyeon-2027-', maxPlayers: 8, peer: null, adminPassword: '' },
+  window.PLAN_CONFIG || {},
 );
 
 export const $ = (sel, root = document) => root.querySelector(sel);
@@ -33,35 +33,26 @@ export function shuffle(arr) {
 }
 
 // ───────────────────────── 모임 내용 ─────────────────────────
-/** 진행 단계. 순서는 정해져 있지 않다: 진행자가 TV 위쪽 단추로 아무 때나 오간다. */
+/** 진행 단계. 입장 다음의 순서는 관리자가 바꿀 수 있다(처음 순서는 content.js 의 order). */
 export const STAGES = {
   lobby: { name: '입장' },
-  now: { no: '①', name: '요즘의 나' },
-  today: { no: '②', name: '오늘의 나' },
-  q: { no: '③', name: '상황 질문' },
+  saju: { name: '사주 · 나라는 사람은?', short: '사주' },
+  y26: { name: '2026 돌아보기', short: '돌아보기' },
+  y27: { name: '2027 계획', short: '계획' },
 };
-
-/** '오늘의 나'를 날씨로 고를 때의 보기 */
-export const WEATHER = [
-  { id: 'sunny', e: '☀️', l: '맑음' },
-  { id: 'partly', e: '⛅', l: '구름 조금' },
-  { id: 'cloudy', e: '☁️', l: '흐림' },
-  { id: 'clearing', e: '🌤️', l: '흐림 뒤 맑음' },
-  { id: 'rain', e: '🌧️', l: '비' },
-  { id: 'snow', e: '❄️', l: '눈' },
-  { id: 'thunder', e: '⛈️', l: '천둥' },
-  { id: 'fog', e: '🌫️', l: '안개' },
-  { id: 'wind', e: '🌬️', l: '바람' },
-  { id: 'rainbow', e: '🌈', l: '무지개' },
-];
-export const weatherOf = (id) => WEATHER.find((w) => w.id === id);
+/** 문항을 적는 단계 */
+export const PARTS = ['y26', 'y27'];
+export const DEFAULT_ORDER = ['saju', 'y26', 'y27'];
+export const STEP_NO = ['①', '②', '③'];
+/** 저장된 순서가 세 단계를 한 번씩 담고 있는지 */
+export const validOrder = (a) => Array.isArray(a) && a.length === DEFAULT_ORDER.length && DEFAULT_ORDER.every((k) => a.includes(k));
 
 // 2차 안내: TV의 "next?" 창과 참가자 휴대폰의 2차 참여 화면이 같이 쓴다
 export const NEXT_INFO = {
   title: '🍻 2차 안내',
   sub: '원하는 분만 참여해요!',
-  note: '2차는 게임 없이, 도란도란 이야기 나누는 시간이에요.',
-  short: '게임 없이 도란도란 이야기', // 휴대폰 화면의 한 줄 요약
+  note: '2차는 순서 없이, 도란도란 이야기 나누는 시간이에요.',
+  short: '순서 없이 도란도란 이야기', // 휴대폰 화면의 한 줄 요약
   items: [['장소', '지금 이 공간, 한켠에서 그대로'], ['시간', '2시간'], ['공간 이용료', '1인 5,000원'], ['배달 음식', '먹고 싶은 걸 시켜서 n분의 1'], ['음료·술', '각자 준비']],
   ask: '2차 참여하시겠어요?',
   yes: '참여할게요 🙋',
@@ -69,34 +60,16 @@ export const NEXT_INFO = {
 };
 
 export const NAME_MAX = 8; // 닉네임(저장 필드명은 name)
-export const LINE_MAX = 40; // '요즘의 나' 한 줄 설명, '오늘의 나' 이유
-export const SONG_MAX = 30; // 노래 제목
-export const ANSWER_MAX = 60; // 상황 질문 답
-export const SAY_MAX = 50; // 즉석 논쟁 한 줄 의견
-export const Q_MAX = 60; // 질문·논쟁 문장
-export const OPT_MAX = 16; // 투표 선택지 하나
-export const LIST_MAX = 60; // 질문·논쟁 목록 최대 개수
+export const ANSWER_MAX = 60; // 문항 하나의 답
+export const Q_MAX = 60; // 문항 문장
+export const LIST_MAX = 15; // 한 단계의 문항 최대 개수
 
-/** 상황 질문 하나를 검사한다. 문제가 있으면 { err } */
+/** 문항 하나를 검사한다. 문제가 있으면 { err } */
 export function checkQuestion(text) {
   const t = cleanText(text, 200);
-  if (!t) return { err: '질문이 비어 있어요' };
-  if ([...t].length > Q_MAX) return { err: `질문은 ${Q_MAX}자까지예요` };
+  if (!t) return { err: '문항이 비어 있어요' };
+  if ([...t].length > Q_MAX) return { err: `문항은 ${Q_MAX}자까지예요` };
   return { text: t };
-}
-
-/** 즉석 논쟁 하나를 검사해서 쓸 수 있는 모양으로 돌려준다. 문제가 있으면 { err } */
-export function checkDebate(d) {
-  const type = d && d.type === 'text' ? 'text' : 'vote';
-  const text = cleanText(d && d.text, 200);
-  if (!text) return { err: '질문이 비어 있어요' };
-  if ([...text].length > Q_MAX) return { err: `질문은 ${Q_MAX}자까지예요` };
-  if (type === 'text') return { d: { type, text, opts: [] } };
-  const opts = (Array.isArray(d.opts) ? d.opts : []).slice(0, 2).map((o) => cleanText(o, 200));
-  if (opts.length !== 2 || !opts[0] || !opts[1]) return { err: '투표형은 선택지 2개를 모두 적어 주세요' };
-  if (opts.some((o) => [...o].length > OPT_MAX)) return { err: `선택지는 하나에 ${OPT_MAX}자까지예요` };
-  if (opts[0] === opts[1]) return { err: '두 선택지가 같아요' };
-  return { d: { type, text, opts } };
 }
 
 // ───────────────────────── 연결 ─────────────────────────

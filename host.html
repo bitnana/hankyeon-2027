@@ -3,18 +3,17 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>한켠 토크 · TV 화면</title>
+  <title>한켠 2027 나 설계 · TV 화면</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link href="https://fonts.googleapis.com/css2?family=Gowun+Dodum&family=Noto+Sans+KR:wght@400;500;700;900&display=swap" rel="stylesheet">
-  <link rel="stylesheet" href="css/common.css?v=t3">
-  <link rel="stylesheet" href="css/host.css?v=t3">
+  <link rel="stylesheet" href="css/common.css?v=p1">
+  <link rel="stylesheet" href="css/host.css?v=p1">
 </head>
 <body class="tv locked" data-stage="lobby">
   <header id="topbar">
-    <div class="brand"><span class="brand-mark">한켠</span> 토크</div>
+    <div class="brand"><span class="brand-mark">한켠</span> 2027 나 설계</div>
     <nav id="steps" aria-label="진행 단계"></nav>
-    <button id="debateBtn" class="debate-btn" data-act="cp-open" aria-haspopup="dialog">⚡ 즉석 논쟁</button>
     <div class="room-chip">방 코드 <b id="chipCode">----</b><span id="chipCount">0/8명</span></div>
     <!-- 2차 안내·참여 투표: 설문 버튼 왼쪽 -->
     <button id="nextBtn" class="next-btn" data-act="next-open" aria-haspopup="dialog">next?</button>
@@ -31,18 +30,23 @@
         <div id="localWarn" class="local-warn" hidden></div>
       </div>
       <div class="lobby-right">
-        <p class="lobby-kicker">이름 · 나이 · 사는 곳 · 직업은 묻지 않아요</p>
-        <h1 class="lobby-title">오늘은 <em>생각</em>으로 인사해요</h1>
-        <p class="lobby-sub">닉네임만 적고 들어오면 돼요. 서로의 요즘과 오늘, 그리고 생각을 꺼내 볼게요.</p>
+        <div class="lobby-top">
+          <div class="lobby-words">
+            <p class="lobby-kicker">2027 정미년 · 붉은 양의 해</p>
+            <h1 class="lobby-title"><em>2027</em> 나 설계</h1>
+            <p class="lobby-sub">거창한 계획 말고, 작은 것 하나씩.<br>닉네임만 적고 들어오면 돼요. 이름 · 나이 · 사는 곳은 묻지 않아요.</p>
+          </div>
+          <div id="mascot" class="lobby-mascot" aria-hidden="true"></div>
+        </div>
         <ul id="lobbyPeople" class="people"></ul>
       </div>
     </section>
-    <!-- 요즘의 나 · 오늘의 나 · 상황 질문 · 즉석 논쟁 (바뀔 때마다 새로 그림) -->
+    <!-- 사주 도감 · 2026 돌아보기 · 2027 계획 (바뀔 때마다 새로 그림) -->
     <section id="dynView" hidden></section>
   </main>
 
   <footer id="controls">
-    <button class="btn btn-ghost btn-sm" data-act="ed-open">🛠 질문·논쟁 편집</button>
+    <button class="btn btn-ghost btn-sm" data-act="ed-open">🛠 문항·순서 편집</button>
     <button class="btn btn-ghost btn-sm" data-act="reset">🔄 전체 리셋</button>
     <button class="btn btn-ghost btn-sm" data-act="newroom" id="newRoomBtn">새 방</button>
     <button class="btn btn-ghost btn-sm" data-act="fullscreen">⛶ 전체 화면</button>
@@ -50,7 +54,6 @@
     <span id="ctx" class="ctx"></span>
   </footer>
 
-  <div id="tvToast" hidden></div>
   <div id="netBadge" hidden></div>
   <div id="blocker" hidden></div>
 
@@ -59,7 +62,7 @@
     <div class="cf-box" role="alertdialog" aria-labelledby="cfTitle" aria-describedby="cfText">
       <div class="cf-emoji">🔄</div>
       <h2 id="cfTitle">전체 리셋</h2>
-      <p id="cfText" class="cf-text">참가자와 지금까지 올라온 카드·답·투표가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
+      <p id="cfText" class="cf-text">참가자와 지금까지 올라온 답·카드·투표가 모두 지워지고<br>모두 처음부터 다시 입장해요.</p>
       <p id="cfSub" class="cf-sub"></p>
       <div class="cf-btns">
         <button id="cfNo" class="btn btn-ghost" data-act="cf-no">취소</button>
@@ -68,26 +71,15 @@
     </div>
   </div>
 
-  <!-- 즉석 논쟁 만들기: 그 자리에서 적거나 저장해 둔 목록에서 고른다 -->
-  <div id="composer" hidden>
-    <div class="cp-box" role="dialog" aria-modal="true" aria-label="즉석 논쟁 만들기">
-      <div class="cp-head">
-        <h2>⚡ 즉석 논쟁</h2>
-        <span class="cp-sub">시작하면 모든 휴대폰에 바로 떠요</span>
-        <button class="x-btn" data-act="cp-close" aria-label="닫기">✕</button>
-      </div>
-      <div id="cpBody" class="cp-body"></div>
-    </div>
-  </div>
-
-  <!-- 질문·논쟁 목록 편집 (이 브라우저에 저장) -->
+  <!-- 문항·공개 대상·단계 순서 편집 (이 브라우저에 저장) -->
   <div id="editor" hidden>
-    <div class="ed-box" role="dialog" aria-modal="true" aria-label="질문·논쟁 편집">
+    <div class="ed-box" role="dialog" aria-modal="true" aria-label="문항·순서 편집">
       <div class="ed-head">
         <h2>🛠 편집</h2>
         <span id="edTabs" class="seg ed-tabs">
-          <button data-act="ed-tab" data-v="q">상황 질문</button>
-          <button data-act="ed-tab" data-v="d">즉석 논쟁</button>
+          <button data-act="ed-tab" data-v="y26">2026 돌아보기</button>
+          <button data-act="ed-tab" data-v="y27">2027 계획</button>
+          <button data-act="ed-tab" data-v="order">단계 순서</button>
         </span>
         <span class="ed-gap"></span>
         <span id="edSaved" class="ed-saved">이 브라우저에 자동 저장돼요</span>
@@ -131,8 +123,8 @@
 
   <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js" integrity="sha384-nlUQ8ZqCbvStErob+biJNzSgltf6urV3VGqhfIfzhmg9RXmpeRm76ELw0pYnKlTR" crossorigin="anonymous"></script>
   <script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js" integrity="sha384-mZT2gIty7ZDdOGkxfP6joZcYdMW1Jvj9dRlfpTmaJAKKXTqzygtB22k7FLe+KZC1" crossorigin="anonymous"></script>
-  <script src="config.js?v=t3"></script>
-  <script src="content.js?v=t3"></script>
-  <script type="module" src="js/gate.js?v=t3"></script>
+  <script src="config.js?v=p1"></script>
+  <script src="content.js?v=p1"></script>
+  <script type="module" src="js/gate.js?v=p1"></script>
 </body>
 </html>
